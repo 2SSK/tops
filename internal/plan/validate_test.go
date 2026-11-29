@@ -44,3 +44,22 @@ func TestValidateNoRoles(t *testing.T) {
 		t.Errorf("roles = %#v, want an empty list", got.Roles)
 	}
 }
+
+// TestRejected: the refusal names the file, what refused it, and where (design brief).
+func TestRejected(t *testing.T) {
+	for _, tc := range []struct {
+		r    wire.Rejection
+		what string
+	}{
+		{wire.Rejection{Role: "history", File: "config"}, "history.yaml rejected by temporal-server 1.31.3 on vps-01"},
+		{wire.Rejection{Role: "frontend", File: "dynamicConfig"}, "dynamicconfig-frontend.yaml rejected by temporal-server 1.31.3 on vps-01"},
+		{wire.Rejection{File: "unit"}, "temporal@.service rejected by systemd on vps-01"},
+		{wire.Rejection{Role: "matching", File: "limits"}, "temporal@matching.service.d/limits.conf rejected by systemd on vps-01"},
+	} {
+		tc.r.Message = "bad value"
+		e := Rejected("vps-01", "1.31.3", tc.r)
+		if e.Code != "refused.render_rejected" || e.What != tc.what || e.Why != "bad value" || e.Fix != "nothing changed; fix the value named above" {
+			t.Errorf("%+v", e)
+		}
+	}
+}

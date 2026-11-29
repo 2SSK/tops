@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"slices"
 	"strings"
 
@@ -177,7 +176,7 @@ func planNodes(ctx context.Context, version string, inputs []render.NodeInput, s
 			}
 			plans[i].Validated.OK = len(r.Rejected) == 0
 			for _, rej := range r.Rejected {
-				rejected[i] = append(rejected[i], renderRejected(in.Node, version, rej))
+				rejected[i] = append(rejected[i], toRefusal(plan.Rejected(in.Node, version, rej)))
 			}
 			return nil
 		})
@@ -186,25 +185,6 @@ func planNodes(ctx context.Context, version string, inputs []render.NodeInput, s
 		return nil, nil, err
 	}
 	return plans, slices.Concat(rejected...), nil
-}
-
-// renderRejected is the refusal for one file the target release or systemd refused (design brief).
-func renderRejected(node, version string, r wire.Rejection) refusal {
-	file, by := path.Base(render.ConfigPath(r.Role)), "temporal-server "+version
-	switch r.File {
-	case "dynamicConfig":
-		file = path.Base(render.DynamicConfigPath(r.Role))
-	case "unit":
-		file, by = path.Base(render.UnitPath), "systemd"
-	case "limits":
-		file, by = strings.TrimPrefix(render.LimitsPath(r.Role), "/etc/systemd/system/"), "systemd"
-	}
-	return refusal{
-		Code: "refused.render_rejected",
-		What: fmt.Sprintf("%s rejected by %s on %s", file, by, node),
-		Why:  r.Message,
-		Fix:  "nothing changed; fix the value named above",
-	}
 }
 
 // renderEnv is every node's render input: the spec, the sizes, each role's merged dynamic

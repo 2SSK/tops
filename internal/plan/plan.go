@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/2SSK/tops/internal/render"
+	"github.com/2SSK/tops/internal/term"
 	"github.com/2SSK/tops/internal/wire"
 	"github.com/aymanbagabas/go-udiff"
 )
@@ -115,6 +117,26 @@ func Validate(version string, files render.FileSet) wire.Validate {
 		v.Roles = append(v.Roles, r)
 	}
 	return v
+}
+
+// Rejected is the refusal for one file the target release or systemd refused on node
+// (design brief).
+func Rejected(node, version string, r wire.Rejection) *term.UserError {
+	file, by := path.Base(render.ConfigPath(r.Role)), "temporal-server "+version
+	switch r.File {
+	case "dynamicConfig":
+		file = path.Base(render.DynamicConfigPath(r.Role))
+	case "unit":
+		file, by = path.Base(render.UnitPath), "systemd"
+	case "limits":
+		file, by = strings.TrimPrefix(render.LimitsPath(r.Role), "/etc/systemd/system/"), "systemd"
+	}
+	return &term.UserError{
+		Code: "refused.render_rejected",
+		What: fmt.Sprintf("%s rejected by %s on %s", file, by, node),
+		Why:  r.Message,
+		Fix:  "nothing changed; fix the value named above",
+	}
 }
 
 // Node plans one node: files is what tops would install, facts what is there, version the
