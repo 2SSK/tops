@@ -202,7 +202,7 @@ type Schema struct {
 	User          string         `json:"user"`
 	Password      string         `json:"password"` // to the tool as SQL_PASSWORD, never argv
 	TLS           bool           `json:"tls"`
-	AdminDatabase string         `json:"adminDatabase"` // to the tool as SQL_PASSWORD, never argv
+	AdminDatabase string         `json:"adminDatabase"` // the database create-database connects to
 	Targets       []SchemaTarget `json:"targets"`
 }
 
