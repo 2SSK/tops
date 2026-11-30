@@ -1,6 +1,7 @@
 // Package cluster reads Temporal through its frontends: whether each serves, the membership
 // rings and the cluster's identity as each one sees them, and the shards a history host owns.
-// Every read goes to a frontend node's own 127.0.0.1:7233, through that node's SSH tunnel.
+// the namespaces, which it also creates and updates. Every call goes to a frontend node's own
+// 127.0.0.1:7233, through that node's SSH tunnel.
 package cluster
 
 import (

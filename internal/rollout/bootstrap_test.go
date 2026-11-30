@@ -17,9 +17,10 @@ import (
 	"github.com/2SSK/tops/internal/wire"
 )
 
-// cluster is the nodes' side of a bootstrap: every helper op and every gate wait, in the
-// order they happened. fail makes "<op> <node>" or "gate <role> <node>" fail.
-type cluster struct {
+// fake is the cluster's side of a bootstrap: every helper op, every gate wait and the
+// namespaces, in the order they happened. fail makes "<op> <node>", "gate <role> <node>" or
+// "namespaces" fail.
+type fake struct {
 	names    []string
 	mu       sync.Mutex
 	calls    []string
@@ -31,31 +32,31 @@ type cluster struct {
 	same     map[string]bool // paths write finds as wanted already
 }
 
-func newCluster(names ...string) *cluster {
-	return &cluster{names: names, stages: map[string]wire.Stage{}, writes: map[string]wire.Write{}, records: map[string]wire.History{},
+func newCluster(names ...string) *fake {
+	return &fake{names: names, stages: map[string]wire.Stage{}, writes: map[string]wire.Write{}, records: map[string]wire.History{},
 		rejected: map[string]wire.Rejection{}, fail: map[string]error{}, same: map[string]bool{}}
 }
 
 // called records call and returns the error set for it.
-func (c *cluster) called(call string) error {
+func (c *fake) called(call string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls = append(c.calls, call)
 	return c.fail[call]
 }
 
-func (c *cluster) Stage(_ context.Context, i int, s wire.Stage) (wire.StageResult, error) {
+func (c *fake) Stage(_ context.Context, i int, s wire.Stage) (wire.StageResult, error) {
 	c.mu.Lock()
 	c.stages[c.names[i]] = s
 	c.mu.Unlock()
 	return wire.StageResult{}, c.called("stage " + c.names[i])
 }
 
-func (c *cluster) Schema(_ context.Context, i int, _ wire.Schema) error {
+func (c *fake) Schema(_ context.Context, i int, _ wire.Schema) error {
 	return c.called("schema " + c.names[i])
 }
 
-func (c *cluster) Validate(_ context.Context, i int, _ wire.Validate) (wire.ValidateResult, error) {
+func (c *fake) Validate(_ context.Context, i int, _ wire.Validate) (wire.ValidateResult, error) {
 	res := wire.ValidateResult{}
 	if r, ok := c.rejected[c.names[i]]; ok {
 		res.Rejected = []wire.Rejection{r}
@@ -63,7 +64,7 @@ func (c *cluster) Validate(_ context.Context, i int, _ wire.Validate) (wire.Vali
 	return res, c.called("validate " + c.names[i])
 }
 
-func (c *cluster) Write(_ context.Context, i int, w wire.Write) (wire.WriteResult, error) {
+func (c *fake) Write(_ context.Context, i int, w wire.Write) (wire.WriteResult, error) {
 	res := wire.WriteResult{Written: []string{}}
 	c.mu.Lock()
 	c.writes[c.names[i]] = w
@@ -76,19 +77,23 @@ func (c *cluster) Write(_ context.Context, i int, w wire.Write) (wire.WriteResul
 	return res, c.called("write " + c.names[i])
 }
 
-func (c *cluster) Service(_ context.Context, i int, s wire.Service) (wire.UnitState, error) {
+func (c *fake) Service(_ context.Context, i int, s wire.Service) (wire.UnitState, error) {
 	return wire.UnitState{Active: "active"}, c.called(s.Action + " " + s.Unit + " " + c.names[i])
 }
 
-func (c *cluster) AppendHistory(_ context.Context, i int, h wire.History) error {
+func (c *fake) AppendHistory(_ context.Context, i int, h wire.History) error {
 	c.mu.Lock()
 	c.records[c.names[i]] = h
 	c.mu.Unlock()
 	return c.called("history " + c.names[i])
 }
 
-func (c *cluster) After(_ context.Context, role, node string) error {
+func (c *fake) After(_ context.Context, role, node string) error {
 	return c.called("gate " + role + " " + node)
+}
+
+func (c *fake) Ensure(context.Context) ([]NamespaceChange, error) {
+	return nil, c.called("namespaces")
 }
 
 // labNodes is the lab: vps-01 and vps-02 run every role, vps-03 (arm64) frontend and
@@ -120,9 +125,9 @@ func clock() func() time.Time {
 	}
 }
 
-func bootstrapOn(c *cluster, nodes []Node, report func(Step)) *Bootstrap {
+func bootstrapOn(c *fake, nodes []Node, report func(Step)) *Bootstrap {
 	return &Bootstrap{
-		Nodes: nodes, Calls: c, Gate: c, Version: "1.31.3",
+		Nodes: nodes, Calls: c, Gate: c, Namespaces: c, Version: "1.31.3",
 		Stages: map[string]wire.Stage{"amd64": {User: true, Releases: []wire.Download{{Kind: "server", URL: "amd64"}}},
 			"arm64": {User: true, Releases: []wire.Download{{Kind: "server", URL: "arm64"}}}},
 		Record: wire.History{Command: "bootstrap", By: "ssk@thinkpad", TopsVersion: "0.3.0", Env: "lab", Cluster: "tops-e2e"},
@@ -165,7 +170,7 @@ func phases(t *testing.T, calls []string, ops ...string) {
 
 // freshLab bootstraps the lab on fresh nodes: its calls, the steps Run returned and those it
 // reported as they ended.
-func freshLab(t *testing.T) (c *cluster, steps, reported []Step) {
+func freshLab(t *testing.T) (c *fake, steps, reported []Step) {
 	t.Helper()
 	c = newCluster("vps-01", "vps-02", "vps-03")
 	steps, err := bootstrapOn(c, labNodes(), func(s Step) { reported = append(reported, s) }).Run(t.Context())
@@ -176,14 +181,17 @@ func freshLab(t *testing.T) (c *cluster, steps, reported []Step) {
 }
 
 // TestBootstrapOrder: every phase in order, each role started and waited for in stage
-// order, then a record per node.
+// order, the namespaces once every role is back, then a record per node.
 func TestBootstrapOrder(t *testing.T) {
 	c, _, _ := freshLab(t)
 	phases(t, c.calls, "stage", "schema", "validate", "write")
 	if got := c.calls[10:30]; !slices.Equal(got, starts) {
 		t.Errorf("role stages:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(starts, "\n"))
 	}
-	if got := slices.Sorted(slices.Values(c.calls[30:])); !slices.Equal(got, []string{"history vps-01", "history vps-02", "history vps-03"}) {
+	if c.calls[30] != "namespaces" {
+		t.Errorf("after the last worker: %s, want the namespaces", c.calls[30])
+	}
+	if got := slices.Sorted(slices.Values(c.calls[31:])); !slices.Equal(got, []string{"history vps-01", "history vps-02", "history vps-03"}) {
 		t.Errorf("after the roles: %q", got)
 	}
 }
@@ -200,19 +208,20 @@ func TestBootstrapRequests(t *testing.T) {
 	}
 }
 
-// passed says s is a step on a node that passed and, when it ran alone, took the second
-// between two reads of the clock; parallel steps interleave their reads.
+// passed says s is a step that passed, on a node unless it is the namespaces' and, when it
+// ran alone, took the second between two reads of the clock; parallel steps interleave
+// their reads.
 func passed(s Step) bool {
-	alone := s.Action == "schema" || s.Role != ""
-	return s.Result == "ok" && s.Node != "" && (!alone || s.DurationMs == 1000)
+	alone := s.Action == "schema" || s.Action == "namespace" || s.Role != ""
+	return s.Result == "ok" && (s.Node != "") != (s.Action == "namespace") && (!alone || s.DurationMs == 1000)
 }
 
-// TestBootstrapSteps: one step per node and phase, and per role start and wait; each
-// reported as it ended.
+// TestBootstrapSteps: one step per node and phase, per role start and wait, and one for
+// the namespaces; each reported as it ended.
 func TestBootstrapSteps(t *testing.T) {
 	_, steps, reported := freshLab(t)
-	if len(steps) != 30 || !reflect.DeepEqual(steps, reported) {
-		t.Fatalf("%d steps, %d reported; want 30, the same", len(steps), len(reported))
+	if len(steps) != 31 || !reflect.DeepEqual(steps, reported) {
+		t.Fatalf("%d steps, %d reported; want 31, the same", len(steps), len(reported))
 	}
 	for _, s := range steps {
 		if !passed(s) {
@@ -221,6 +230,9 @@ func TestBootstrapSteps(t *testing.T) {
 	}
 	if s := steps[10]; s.Node != "vps-01" || s.Role != "frontend" || s.Action != "start" {
 		t.Errorf("the first start: %+v", s)
+	}
+	if s := steps[30]; s.Action != "namespace" || s.Role != "" {
+		t.Errorf("the last step: %+v", s)
 	}
 }
 
@@ -319,13 +331,15 @@ func TestBootstrapStops(t *testing.T) {
 	for _, tc := range []struct {
 		fail   string
 		err    error
-		none   string // a call that must not happen
+		none   string // a call that must not happen, if any
 		result string
 	}{
 		{fail: "stage vps-02", err: errors.New("checksum mismatch"), none: "schema vps-01", result: wire.ResultFailed},
 		{fail: "schema vps-01", err: errors.New("schema.failed"), none: "validate vps-01", result: wire.ResultFailed},
 		{fail: "gate history vps-02", err: unhealthy, none: "enable-now temporal@matching.service vps-01", result: wire.ResultFailed},
 		{fail: "enable-now temporal@history.service vps-01", err: context.Canceled, none: "gate history vps-01", result: wire.ResultInterrupted},
+		{fail: "gate worker vps-01", err: unhealthy, none: "namespaces", result: wire.ResultFailed},
+		{fail: "namespaces", err: errors.New("rollout.namespace_unseen"), result: wire.ResultFailed},
 	} {
 		t.Run(tc.fail, func(t *testing.T) {
 			c := newCluster("vps-01", "vps-02", "vps-03")
@@ -334,7 +348,7 @@ func TestBootstrapStops(t *testing.T) {
 			if !errors.Is(err, tc.err) {
 				t.Fatalf("err = %v, want %v", err, tc.err)
 			}
-			if slices.Contains(c.calls, tc.none) {
+			if tc.none != "" && slices.Contains(c.calls, tc.none) {
 				t.Errorf("%s ran after %s failed", tc.none, tc.fail)
 			}
 			if !slices.ContainsFunc(steps, func(s Step) bool { return s.Result == "failed" && s.Error == tc.err.Error() }) {

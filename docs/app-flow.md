@@ -328,6 +328,7 @@ Lock: yes. Nodes: Connect. Journey 2 has the full sequence.
 | Schema tool fails                 | `schema.failed` (stderr, no secrets) | 1 | Re-run continues          |
 | Target binary rejects a render    | `refused.render_rejected`    | 3    | Staged only                     |
 | A role not healthy in time        | `rollout.role_unhealthy` (condition, journal tail) | 1 | Partial cluster; fix, re-run |
+| A frontend not listing the namespaces in 30 s | `rollout.namespace_unseen` (frontend, what it lists) | 1 | Every role up; re-run |
 
 Human output: the plan (as `plan`), the confirmation, then one line per step as in `apply`, then:
 
@@ -379,7 +380,8 @@ healthy | unhealthy: <first failed check>. next: <command>
 `unmanaged`. Exit 0 (5 if no frontend reachable).
 
 `ns ensure`: lock; `+` create (`RegisterNamespace`), `~` retention change (`UpdateNamespace`) through one
-frontend; confirm; wait until visible on every frontend (poll 1 s, 30 s timeout). Unmanaged namespaces are
+frontend; confirm; wait until every frontend lists them with the spec's retention (poll 1 s, 30 s timeout,
+`rollout.namespace_unseen`). Unmanaged namespaces are
 never touched, never deleted. Nothing to do: exit 0 without asking.
 
 ```

@@ -32,6 +32,11 @@ type Gate interface {
 	After(ctx context.Context, role, node string) error
 }
 
+// Ensurer puts the spec's namespaces in place once the roles run: Namespaces.
+type Ensurer interface {
+	Ensure(ctx context.Context) ([]NamespaceChange, error)
+}
+
 // Node is one node as bootstrap works on it: its spec entry, its arch, the files it gets
 // and the units it had when the plan read its facts.
 type Node struct {
@@ -45,7 +50,7 @@ type Node struct {
 type Step struct {
 	Node       string    `json:"node,omitempty"`
 	Role       string    `json:"role,omitempty"`
-	Action     string    `json:"action"` // stage, schema, validate, write, start, gate
+	Action     string    `json:"action"` // stage, schema, validate, write, start, gate, namespace.
 	StartedAt  time.Time `json:"startedAt"`
 	DurationMs int64     `json:"durationMs"`
 	Result     string    `json:"result"` // ok, failed, skipped
@@ -55,15 +60,16 @@ type Step struct {
 // Bootstrap is what bootstrap does once preflight passed and the plan was confirmed, under
 // the lock its caller holds.
 type Bootstrap struct {
-	Nodes   []Node // in spec order
-	Calls   Calls
-	Gate    Gate
-	Version string                // the spec's Temporal: validated with its staged binary
-	Stages  map[string]wire.Stage // by arch
-	Schema  wire.Schema
-	Record  wire.History     // command, by, tops version, env, cluster, spec hash; Run adds the rest
-	Now     func() time.Time // the workstation's clock
-	Report  func(Step)       // each step as it ends, for the progress line; nil reports nothing
+	Nodes      []Node // in spec order
+	Calls      Calls
+	Gate       Gate
+	Namespaces Ensurer
+	Version    string                // the spec's Temporal: validated with its staged binary
+	Stages     map[string]wire.Stage // by arch
+	Schema     wire.Schema
+	Record     wire.History     // command, by, tops version, env, cluster, spec hash; Run adds the rest
+	Now        func() time.Time // the workstation's clock
+	Report     func(Step)       // each step as it ends, for the progress line; nil reports nothing
 }
 
 // run is one Run's state: the steps so far, and per node what changed and started.
@@ -77,9 +83,9 @@ type run struct {
 
 // Run stages every node, sets up the schema from the first, validates and writes every
 // node's files, then starts the roles in stages (frontend, history, matching, worker), one
-// node at a time in spec order, each waited for until it is back. A role already active is
-// not started again: an earlier run did. Every node gets its history record, also when a
-// step failed.
+// node at a time in spec order, each waited for until it is back, and last puts the spec's
+// namespaces in place. A role already active is not started again: an earlier run did. Every
+// node gets its history record, also when a step failed.
 func (b *Bootstrap) Run(ctx context.Context) ([]Step, error) {
 	r := &run{b: b, written: make([][]string, len(b.Nodes)), started: make([][]string, len(b.Nodes))}
 	start := b.Now()
@@ -114,7 +120,10 @@ func (r *run) all(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	return r.step("", "", "namespace", func() error {
+		_, err := b.Namespaces.Ensure(ctx)
+		return err
+	})
 }
 
 // each runs action on every node in parallel, at most 8 at a time, as one step per node.

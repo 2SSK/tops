@@ -831,7 +831,7 @@ one document on stdout per run, also on failure. Fields are only added within a 
 
 `NodePlan`: `{name, reachable, version: {live, spec}, roles: [{role, action: keep|start|stop, restart, hotReload, keys: [{key, apply}]}], files: [{path, role, action: create|update|remove, effect, diff, drift}], firewall: [{group, ports, add, remove}], validated: {ok, release, checks}}`. `diff` is a unified diff with secret values replaced by `***`.
 
-`Step`: `{node, role, action: gate|write|restart|start|stop|hot|stage|schema|namespace|firewall|lock|unlock, startedAt, durationMs, result: ok|failed|skipped, gate?: {conditions: [{name, ok, detail}]}, error?}`.
+`Step`: `{node, role, action: gate|write|restart|start|stop|hot|stage|schema|validate|namespace|firewall|lock|unlock, startedAt, durationMs, result: ok|failed|skipped, gate?: {conditions: [{name, ok, detail}]}, error?}`.
 
 `Status` (abridged):
 
