@@ -20,6 +20,9 @@ type Options struct {
 	Geteuid    func() int
 	Node       helper.Host                       // the matchine tops node reads
 	Passphrase func(path string) ([]byte, error) // asks for ssh.key's passphrase; nil without a terminal
+	// Interactive says stdin and stderr are terminals: only then may tops ask (design brief
+	// "Streams, TTY and colour").
+	Interactive bool
 }
 
 // NewRootCommand returns the tops root command with all subcommands attached.

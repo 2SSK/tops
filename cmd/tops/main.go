@@ -16,7 +16,7 @@ import (
 	"github.com/2SSK/tops/internal/term"
 )
 
-var opts = cli.Options{Getenv: os.Getenv, Getwd: os.Getwd, Geteuid: os.Geteuid, Node: helper.System, Passphrase: passphrase()}
+var opts = cli.Options{Getenv: os.Getenv, Getwd: os.Getwd, Geteuid: os.Geteuid, Node: helper.System, Passphrase: passphrase(), Interactive: xterm.IsTerminal(int(os.Stdin.Fd())) && xterm.IsTerminal(int(os.Stderr.Fd()))}
 
 func main() {
 	ctx, stop := signal.NotifyContext(

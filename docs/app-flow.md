@@ -317,6 +317,8 @@ Lock: yes. Nodes: Connect. Journey 2 has the full sequence.
 
 | Failure                           | Code                         | Exit | State left                      |
 | --------------------------------- | ---------------------------- | ---- | ------------------------------- |
+| No terminal and no `-y`, or `--json` without `-y` | `refused.no_tty` | 3 | Nothing changed     |
+| The answer is not `y`             | `refused.not_confirmed`      | 3    | Nothing changed                 |
 | Node too small                    | `refused.node_too_small`     | 3    | Nothing changed                 |
 | Port in use                       | `refused.ports_in_use` (port, process) | 3 | Nothing changed           |
 | Not Ubuntu 24.04                  | `refused.unsupported_os`     | 3    | Nothing changed                 |
