@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -96,7 +97,7 @@ func capacity(cmd *cobra.Command, opts *Options, env *fleet.Env) (*capacityDocum
 		return nil, err
 	}
 	defer c.Close()
-	return sizeNodes(cmd, env, consts, secrets, c)
+	return sizeNodes(cmd.Context(), env, consts, secrets, c)
 }
 
 // sizingConstants are the sizing constants of the spec's Temporal minor: 1.31 for 1.31.3.
@@ -107,17 +108,30 @@ func sizingConstants(env *fleet.Env) (sizing.Constants, error) {
 
 // sizeNodes sizes the connnected nodes from their hellos, and reads PostgreSQL's limits
 // through a tunnel from the first node.
-func sizeNodes(cmd *cobra.Command, env *fleet.Env, consts sizing.Constants, secrets fleet.Secrets, c *connected) (*capacityDocument, error) {
+func sizeNodes(ctx context.Context, env *fleet.Env, consts sizing.Constants, secrets fleet.Secrets, c *connected) (*capacityDocument, error) {
 	hellos := make([]wire.Hello, len(c.nodes))
 	for i, n := range c.nodes {
 		hellos[i] = n.Hello
 	}
-	pg := env.Cluster.Persistence.Postgres
 	limits := func() (sizing.DBLimits, error) {
-		return postgres.Limits(cmd.Context(),
-			postgres.Config{Host: pg.Host, Port: pg.Port, User: pg.User, Password: secrets["TOPS_PG_PASSWORD"], Database: pg.AdminDatabase, TLS: pg.TLS, Dial: c.nodes[0].DialContext})
+		return postgres.Limits(ctx, storeConfig(env, secrets, c))
 	}
 	return sizeEnv(env, consts, hellos, limits)
+}
+
+// storeConfig is how tops reaches the spec's PostgreSQL: as the spec's user, on the admin
+// database, through a tunnel from the first node, which PostgreSQL admits.
+func storeConfig(env *fleet.Env, secrets fleet.Secrets, c *connected) postgres.Config {
+	pg := env.Cluster.Persistence.Postgres
+	return postgres.Config{
+		Host:     pg.Host,
+		Port:     pg.Port,
+		User:     pg.User,
+		Password: secrets["TOPS_PG_PASSWORD"],
+		Database: pg.AdminDatabase,
+		TLS:      pg.TLS,
+		Dial:     c.nodes[0].DialContext,
+	}
 }
 
 // sizeEnv sizes every node from its hello, checks headroom, and reads the store's limits for

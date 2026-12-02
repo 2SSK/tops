@@ -29,9 +29,14 @@ func (c *connected) Close() {
 	_ = c.dialer.Close()
 }
 
-// connect reaches every node of env with the spec's ssh settings (TRD "Connect"). Close the
-// result when the command is done.
+// connect reaches every node of env with the spec's ssh settings (TRD "Connect"), as a new
+// run. Close the result when the command is done.
 func connect(cmd *cobra.Command, opts *Options, env *fleet.Env) (*connected, error) {
+	return connectAs(cmd, opts, env, newRequest(opts, time.Now()))
+}
+
+// connectAs is connect as the run req starts: ever op on every node carries its ids.
+func connectAs(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request) (*connected, error) {
 	ctx := cmd.Context()
 	s := env.Cluster.SSH
 	d, err := remote.NewDialer(ctx, remote.Config{
@@ -52,7 +57,7 @@ func connect(cmd *cobra.Command, opts *Options, env *fleet.Env) (*connected, err
 	for i, n := range env.Cluster.Nodes {
 		targets[i] = remote.Target{Name: n.Name, Address: n.Address}
 	}
-	nodes, err := d.ConnectAll(ctx, targets, newRequest(opts, time.Now()))
+	nodes, err := d.ConnectAll(ctx, targets, req)
 	if err != nil {
 		_ = d.Close()
 		return nil, err

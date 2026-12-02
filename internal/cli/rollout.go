@@ -25,6 +25,7 @@ type rolloutDocument struct {
 	Plan        []plan.NodePlan `json:"plan"`
 	Refusals    []refusal       `json:"refusals"`
 	Steps       []rollout.Step  `json:"steps"`
+	Error       *refusal        `json:"error,omitempty"` // what the run ended with, unless ok
 }
 
 // newRollout starts the Rollout of command on env, with nothing planned or done yet.
@@ -52,6 +53,15 @@ func rolloutResult(err error) string {
 		return "refused"
 	}
 	return "failed"
+}
+
+// end records how the run ended with err.
+func (d *rolloutDocument) end(err error) {
+	d.Result = rolloutResult(err)
+	if err != nil {
+		r := toRefusal(err)
+		d.Error = &r
+	}
 }
 
 // applyID names a run's changes on the nodes (snapshots, history, the lease): its run id

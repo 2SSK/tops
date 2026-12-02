@@ -90,18 +90,7 @@ func newPlanCommand(opts *Options) *cobra.Command {
 
 // planOnNodes checks the spec, connects, sizes every node, and plans each from its facts
 func planOnNodes(cmd *cobra.Command, opts *Options, env *fleet.Env) (*planDocument, error) {
-	errs, warnings, err := check(cmd.Context(), env)
-	if err != nil {
-		return nil, err
-	}
-	if len(errs) > 0 {
-		return nil, invalidSpec(env, errs, warnings)
-	}
-	secrets, err := env.ReadSecrets()
-	if err != nil {
-		return nil, err
-	}
-	consts, err := sizingConstants(env)
+	secrets, consts, err := checkedSpec(cmd.Context(), env)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +99,32 @@ func planOnNodes(cmd *cobra.Command, opts *Options, env *fleet.Env) (*planDocume
 		return nil, err
 	}
 	defer c.Close()
-	sized, err := sizeNodes(cmd, env, consts, secrets, c)
+	sized, err := sizeNodes(cmd.Context(), env, consts, secrets, c)
 	if err != nil {
 		return nil, err
 	}
 	return planEnv(cmd.Context(), env, sized, secrets, c)
+}
+
+// checkedSpec is what a command that changes or plans the cluster needs before it dials a
+// node: a valid spec, its secrets, and the sizing constants of its Temporal.
+func checkedSpec(ctx context.Context, env *fleet.Env) (fleet.Secrets, sizing.Constants, error) {
+	errs, warnings, err := check(ctx, env)
+	if err != nil {
+		return nil, sizing.Constants{}, err
+	}
+	if len(errs) > 0 {
+		return nil, sizing.Constants{}, invalidSpec(env, errs, warnings)
+	}
+	secrets, err := env.ReadSecrets()
+	if err != nil {
+		return nil, sizing.Constants{}, err
+	}
+	consts, err := sizingConstants(env)
+	if err != nil {
+		return nil, sizing.Constants{}, err
+	}
+	return secrets, consts, nil
 }
 
 // planEnv renders every node and plans it against its facts. A sizing refusal plans
