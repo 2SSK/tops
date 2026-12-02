@@ -126,7 +126,7 @@ func preflight(ctx context.Context, env *fleet.Env, consts sizing.Constants, sec
 	store, err := postgres.Read(ctx, storeConfig(env, secrets, c))
 	if err != nil {
 		return nil, &term.UserError{
-			Code: "unhealthly.unreachable",
+			Code: "unhealthy.unreachable",
 			What: "cannot read the store on " + env.Cluster.Persistence.Postgres.Host,
 			Why:  err.Error(),
 		}
