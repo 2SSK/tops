@@ -12,6 +12,18 @@ import (
 // The T3 acceptance (implementation plan "T3 acceptance"). These run after the T2 tests, which
 // need the lab bare: go test runs a package's tests file by file, in the order of the names.
 
+// bootstrapped says TestBootstrapFreshLab left a running cluster: the tests after it need one,
+// and without it they would only repeat its failure.
+var bootstrapped bool
+
+// needCluster skips t when the fresh bootstrap failed.
+func needCluster(t *testing.T) {
+	t.Helper()
+	if !bootstrapped {
+		t.Skip("no cluster: TestBootstrapFreshLab failed")
+	}
+}
+
 // rolloutJSON is the Rollout of a command that changes the cluster.
 type rolloutJSON struct {
 	ApplyID string `json:"applyId"`
@@ -63,11 +75,13 @@ func TestBootstrapFreshLab(t *testing.T) {
 			t.Errorf("%s: %s active temporal@ units, want %d", node, active, len(roles))
 		}
 	}
+	bootstrapped = !t.Failed()
 }
 
 // TestBootstrapSecondPlanClean is "Second plan clean": what bootstrap wrote is what plan
 // renders, and every role runs: nothing to do, exit 0.
 func TestBootstrapSecondPlanClean(t *testing.T) {
+	needCluster(t)
 	if r := tops(t, fleetRoot(t), "-e", "lab", "plan"); r.exit != 0 {
 		t.Errorf("plan exit %d, want 0\n%s%s", r.exit, r.stdout, r.stderr)
 	}
@@ -76,6 +90,7 @@ func TestBootstrapSecondPlanClean(t *testing.T) {
 // TestBootstrapAgain: a second bootstrap resumes the cluster the store names and starts
 // nothing: every start is skipped, and it still exits 0.
 func TestBootstrapAgain(t *testing.T) {
+	needCluster(t)
 	r := tops(t, fleetRoot(t), "-e", "lab", "bootstrap", "-y", "--json")
 	doc := decode[rolloutJSON](t, r)
 	if r.exit != 0 || doc.Result != "ok" {

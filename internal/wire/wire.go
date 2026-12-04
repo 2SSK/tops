@@ -35,7 +35,11 @@ const (
 // helper ends its op then, and with it any fence the op holds
 func Timeout(op Op) time.Duration {
 	switch op {
-	case OpStage, OpSchema:
+	case OpStage:
+		// Two archives of about 100 MB on a slow link: a download that tops is failed after
+		// a minute without data, so this only bounds ont that crawls.
+		return 30 * time.Minute
+	case OpSchema:
 		return 10 * time.Minute
 	case OpService:
 		// A restart stops for up to TimeoutStopSec (90 s), kills, and starts for up to

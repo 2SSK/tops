@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/2SSK/tops/internal/wire"
 )
@@ -76,6 +77,7 @@ type stageNode struct {
 	srv       *httptest.Server
 	assets    map[string][]byte
 	downloads atomic.Int32
+	send      func(w http.ResponseWriter, r *http.Request, b []byte) // how the server sends an archive; nil: at once
 }
 
 func newStageNode(t *testing.T) *stageNode {
@@ -91,10 +93,14 @@ func newStageNode(t *testing.T) *stageNode {
 			return
 		}
 		n.downloads.Add(1)
+		if n.send != nil {
+			n.send(w, r, b)
+			return
+		}
 		_, _ = w.Write(b)
 	}))
 	t.Cleanup(n.srv.Close)
-	n.host = Host{Root: root, Etc: etc, HTTP: n.srv.Client(), AddUser: func(_ context.Context, name, home string) error {
+	n.host = Host{Root: root, Etc: etc, HTTP: n.srv.Client(), Stall: time.Minute, AddUser: func(_ context.Context, name, home string) error {
 		f, err := os.OpenFile(filepath.Join(etc, "passwd"), os.O_APPEND|os.O_WRONLY, 0o644) //nolint:gosec // the fake node's passwd
 		if err != nil {
 			return err
@@ -333,4 +339,64 @@ func TestRunStage(t *testing.T) {
 	if code != ExitOK || json.Unmarshal(resp.Result, &r) != nil || !reflect.DeepEqual(r.Changed, []string{"user temporal"}) {
 		t.Errorf("exit %d, result %s", code, resp.Result)
 	}
+}
+
+// sendSlowly sends b in pieces, pause apart, flushing each: a slow link that never stops.
+func sendSlowly(pieces int, pause time.Duration) func(w http.ResponseWriter, r *http.Request, b []byte) {
+	return func(w http.ResponseWriter, r *http.Request, b []byte) {
+		size := len(b)/pieces + 1
+		for len(b) > 0 {
+			k := min(size, len(b))
+			if _, err := w.Write(b[:k]); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+			b = b[k:]
+			select {
+			case <-time.After(pause):
+			case <-r.Context().Done():
+				return
+			}
+		}
+	}
+}
+
+// TestStageSlowDownload: a download that takes many times the stall time, but never stops
+// for that long, is installed: the limit is on silence, not on the whole download.
+func TestStageSlowDownload(t *testing.T) {
+	n := newStageNode(t)
+	n.host.Stall = 200 * time.Millisecond
+	n.send = sendSlowly(20, 50*time.Millisecond) // about 1 s in all
+	start := time.Now()
+	if _, err := n.host.Stage(t.Context(), wire.Stage{Releases: []wire.Download{n.server(t, "1.31.3")}}); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took < 4*n.host.Stall {
+		t.Fatalf("took %s: the server did not send slowly", took)
+	}
+	if _, err := os.Stat(n.path("/opt/temporal/releases/1.31.3/temporal-server")); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestStageStalledDownload: a download that stops sending fails after the stall time, as
+// release.download saying how long no data came, and leaves nothing behind.
+func TestStageStalledDownload(t *testing.T) {
+	n := newStageNode(t)
+	n.host.Stall = 200 * time.Millisecond
+	n.send = func(w http.ResponseWriter, r *http.Request, b []byte) {
+		_, _ = w.Write(b[:len(b)/2])
+		w.(http.Flusher).Flush()
+		<-r.Context().Done() // then nothing, until the helper hangs up
+	}
+	start := time.Now()
+	_, err := n.host.Stage(t.Context(), wire.Stage{Releases: []wire.Download{n.server(t, "1.31.3")}})
+	var we *wire.Error
+	if !errors.As(err, &we) || we.Code != codeDownload || we.Detail != "no data for 200ms" {
+		t.Fatalf("err = %v, want release.download, no data for 200ms", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %s to give up", took)
+	}
+	assertNoLeftovers(t, n, "/opt/temporal/releases")
 }

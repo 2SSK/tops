@@ -25,7 +25,7 @@ func TestTimeout(t *testing.T) {
 		OpFacts:    time.Minute,
 		OpValidate: time.Minute,
 		OpLock:     time.Minute,
-		OpStage:    10 * time.Minute,
+		OpStage:    30 * time.Minute,
 		OpSchema:   10 * time.Minute,
 		OpWrite:    time.Minute,
 		OpRestore:  time.Minute,

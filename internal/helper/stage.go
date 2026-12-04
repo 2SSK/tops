@@ -29,8 +29,7 @@ const (
 	binDir       = "/usr/local/bin"
 	temporalHome = "/var/lib/temporal"
 	keepReleases = 3
-	maxDownload  = 512 << 20 // a server archive is about 80 MB
-	stageTimeout = 10 * time.Minute
+	maxDownload  = 512 << 20 // a server archive is about 95 MB
 )
 
 // Error codes of stage.
@@ -177,6 +176,10 @@ func (h Host) download(ctx context.Context, d wire.Download, dir string) (string
 	fail := func(err error) error {
 		return &wire.Error{Code: codeDownload, Message: "download " + d.URL, Detail: err.Error()}
 	}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	stalled := time.AfterFunc(h.Stall, func() { stop(fmt.Errorf("no data for %s", h.Stall)) })
+	defer stalled.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.URL, nil)
 	if err != nil {
 		return "", fail(err)
@@ -194,7 +197,8 @@ func (h Host) download(ctx context.Context, d wire.Download, dir string) (string
 		return "", fmt.Errorf("download %s: %w", d.URL, err)
 	}
 	sum := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, sum), io.LimitReader(resp.Body, maxDownload+1))
+	body := activity{r: io.LimitReader(resp.Body, maxDownload+1), on: func() { stalled.Reset(h.Stall) }}
+	n, err := io.Copy(io.MultiWriter(f, sum), body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -211,6 +215,20 @@ func (h Host) download(ctx context.Context, d wire.Download, dir string) (string
 		return "", &wire.Error{Code: codeChecksum, Message: d.URL + " does not match checksums.txt", Detail: "sha256" + got + ", checksums.txt says " + d.SHA256}
 	}
 	return f.Name(), nil
+}
+
+// activity reads r and calls on after each read that returned bytes.
+type activity struct {
+	r  io.Reader
+	on func()
+}
+
+func (a activity) Read(p []byte) (int, error) {
+	n, err := a.r.Read(p)
+	if n > 0 {
+		a.on()
+	}
+	return n, err
 }
 
 // extract writes the wanted binaries of a .tar.gz into dir, 0755. Only regular files at the

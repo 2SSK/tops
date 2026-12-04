@@ -53,7 +53,7 @@ func TestNodeStageChecksum(t *testing.T) {
 // TestTimeout: the workstation waits a little longer than the helper lets an op run, so a
 // helper out of time still answers.
 func TestTimeout(t *testing.T) {
-	if got := timeout(wire.OpStage); got != 10*time.Minute+15*time.Second {
-		t.Errorf("timeout(stage) = %v, want the helper's 10 min and 15 s", got)
+	if got := timeout(wire.OpStage); got != 30*time.Minute+15*time.Second {
+		t.Errorf("timeout(stage) = %v, want the helper's 30 min and 15 s", got)
 	}
 }
