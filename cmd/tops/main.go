@@ -19,6 +19,9 @@ import (
 var opts = cli.Options{Getenv: os.Getenv, Getwd: os.Getwd, Geteuid: os.Geteuid, Node: helper.System, Passphrase: passphrase(), Interactive: xterm.IsTerminal(int(os.Stdin.Fd())) && xterm.IsTerminal(int(os.Stderr.Fd()))}
 
 func main() {
+	// A reader that goes away (tops ... | head) must not kill a run that is changing nodes:
+	// with SIGPIPE ignored a write to it fails instead, and the run decides.
+	signal.Ignore(syscall.SIGPIPE)
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
@@ -63,5 +66,5 @@ func reportError(opts cli.Options, err error) {
 		return
 	}
 
-	_ = term.PrintError(os.Stderr, cli.StyleFor(os.Stderr, opts), err)
+	_ = term.PrintError(os.Stderr, cli.StyleFor(os.Stderr, opts), err, opts.RunLog)
 }

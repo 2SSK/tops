@@ -579,15 +579,19 @@ field that could hold a content, the helper decodes it strictly, and a hash that
 `${XDG_STATE_HOME:-~/.local/state}/tops/runs/<run-id>.jsonl`, one `slog` JSON record per line:
 
 ```json
-{"time":"2026-10-23T15:30:12.004Z","level":"INFO","msg":"step","run_id":"r-20261023T153012Z-9c1e","env":"lab","cluster":"tops-e2e","command":"apply","node":"vps-01","role":"history","op":"service","action":"restart","duration_ms":38211,"result":"ok"}
+{"time":"2026-12-05T05:17:47.112Z","level":"INFO","msg":"start","run_id":"r-20261205T051747Z-8520","env":"lab","cluster":"tops-e2e","command":"bootstrap","by":"ssk@laptop","apply_id":"20261205T051747Z-8520","tops_version":"v0.3.0"}
+{"time":"2026-12-05T05:18:03.418Z","level":"INFO","msg":"step","run_id":"r-20261205T051747Z-8520","env":"lab","cluster":"tops-e2e","command":"bootstrap","node":"vps-01","role":"history","action":"start","duration_ms":2211,"result":"ok"}
+{"time":"2026-12-05T05:18:41.335Z","level":"INFO","msg":"end","run_id":"r-20261205T051747Z-8520","env":"lab","cluster":"tops-e2e","command":"bootstrap","result":"ok"}
 ```
 
-| Field          | Present on                         |
-| -------------- | ---------------------------------- |
-| `time`, `level`, `msg`, `run_id`, `env`, `cluster`, `command` | every record |
-| `node`, `role`, `op`, `action`, `duration_ms`, `result`        | per-step records |
-| `error_code`, `error`                                          | failures |
-| `helper`                                                        | helper stderr records, copied with `node` |
+| Field                                                          | Present on                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------ |
+| `time` (UTC), `level`, `msg`, `run_id`, `env`, `cluster`, `command` | every record                                            |
+| `by`, `apply_id`, `tops_version`                               | `start`, the first record                                    |
+| `node`, `role`, `action`, `duration_ms`, `result`              | `step`, as each step ends (`result`: ok, failed, skipped)    |
+| `error`                                                        | a failed `step`                                              |
+| `result`, `error_code`, `error`                                | `end`, the last record (`error_code` and `error` unless ok)  |
+| `helper`                                                       | helper stderr records, copied with `node` (not yet)          |
 
 ## Files tops installs on a node
 

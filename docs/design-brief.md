@@ -172,6 +172,7 @@ Global flags:
 | Live line: only on a TTY stderr, one line rewritten with `\r`, cleared before any other output; absent in pipes and `--json`                | T3.8                        |
 | Prompts: only when stdin and stderr are TTYs; otherwise mutating commands need `-y` (`refused.no_tty`)                                      | T3.8                        |
 | Ctrl-C at a prompt or during a run: the current op finishes or is abandoned, the lock is released, exit 130                                 | done (signals); lock T3.4   |
+| A reader that goes away (`tops … \| head`): SIGPIPE is ignored; once a run has started it goes on; its run log is the record                | T3.8                        |
 | Pagers: never                                                                                                                               | -                           |
 
 ## Output styles
@@ -234,7 +235,7 @@ Shapes: [backend-schema.md](backend-schema.md#--json-outputs).
   (code: <code>, run log: ~/.local/state/tops/runs/<run-id>.jsonl)
 ```
 
-`why` and `fix` are omitted when empty; the run log path appears once the run log exists (T3.8). Name the
+`why` and `fix` are omitted when empty; the run log path appears once the run has one (from `bootstrap`). Name the
 environment, node, role, file, field or line; quote what tops saw; the fix is a command when one exists.
 
 ### Code catalogue

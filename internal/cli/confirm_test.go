@@ -2,9 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/2SSK/tops/internal/term"
 )
@@ -20,7 +24,7 @@ func TestConfirm(t *testing.T) {
 	opts := &Options{Interactive: true}
 	for answer, yes := range map[string]bool{"y\n": true, "y": true, "  y \n": true, "Y\n": false, "yes\n": false, "n\n": false, "\n": false, "": false} {
 		var out bytes.Buffer
-		err := confirm(opts, false, strings.NewReader(answer), &out, "bootstrap lab?", "not bootstrapping lab")
+		err := confirm(t.Context(), opts, false, strings.NewReader(answer), &out, "bootstrap lab?", "not bootstrapping lab")
 		if out.String() != "bootstrap lab? [y/N] " {
 			t.Errorf("asked %q", out.String())
 		}
@@ -49,7 +53,7 @@ func TestConfirmWithoutAsking(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			err := confirm(&tc.opts, tc.yes, strings.NewReader("y\n"), &out, "bootstrap lab?", "not bootstrapping lab")
+			err := confirm(t.Context(), &tc.opts, tc.yes, strings.NewReader("y\n"), &out, "bootstrap lab?", "not bootstrapping lab")
 			if out.Len() != 0 {
 				t.Errorf("asked %q", out.String())
 			}
@@ -66,9 +70,35 @@ func TestConfirmWithoutAsking(t *testing.T) {
 
 // TestConfirmUnreadable: an answer that cannot be read is that error, not a no.
 func TestConfirmUnreadable(t *testing.T) {
-	err := confirm(&Options{Interactive: true}, false, failingReader{}, &bytes.Buffer{}, "bootstrap lab?", "not bootstrapping lab")
+	err := confirm(t.Context(), &Options{Interactive: true}, false, failingReader{}, &bytes.Buffer{}, "bootstrap lab?", "not bootstrapping lab")
 	if err == nil || err.Error() != "input/output error" {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// TestConfirmInterrupted: Ctrl-C while tops waits for the answer ends the wait at once, on
+// a line of its own, with the signal as the error: exit 130, not a refusal.
+func TestConfirmInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	stdin, typed := io.Pipe() // a terminal nobody types on
+	defer func() { _ = typed.Close() }()
+	interrupt := errors.New("interrupt signal received")
+	time.AfterFunc(50*time.Millisecond, func() { cancel(fmt.Errorf("%w: %w", interrupt, context.Canceled)) })
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- confirm(ctx, &Options{Interactive: true}, false, stdin, &out, "bootstrap lab?", "not bootstrapping lab")
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, interrupt) || term.ExitCode(err) != 130 {
+			t.Errorf("err = %v (exit %d), want the interrupt, exit 130", err, term.ExitCode(err))
+		}
+		if out.String() != "bootstrap lab? [y/N] \n" {
+			t.Errorf("wrote %q, want the question and a newline", out.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("confirm still waits for an answer after Ctrl-C")
 	}
 }
 

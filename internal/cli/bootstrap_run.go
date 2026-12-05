@@ -17,6 +17,7 @@ import (
 	"github.com/2SSK/tops/internal/release"
 	"github.com/2SSK/tops/internal/remote"
 	"github.com/2SSK/tops/internal/rollout"
+	"github.com/2SSK/tops/internal/runlog"
 	"github.com/2SSK/tops/internal/sizing"
 	"github.com/2SSK/tops/internal/term"
 	"github.com/2SSK/tops/internal/wire"
@@ -37,8 +38,14 @@ func newBootstrapCommand(opts *Options) *cobra.Command {
 			}
 			req := newRequest(opts, time.Now())
 			req.ApplyID = applyID(req.RunID)
+			log, err := openRunLog(cmd, opts, env, req, "bootstrap")
+			if err != nil {
+				return err
+			}
+			defer func() { _ = log.Close() }()
 			doc := newRollout(env, "bootstrap", req.ApplyID)
-			err = bootstrap(cmd, opts, env, req, yes, doc)
+			err = bootstrap(cmd, opts, env, req, yes, doc, log)
+			logEnd(log, err)
 			if !opts.JSON {
 				return err
 			}
@@ -58,7 +65,7 @@ func newBootstrapCommand(opts *Options) *cobra.Command {
 
 // bootstrap is app-flow "bootstrap" from the lock on: preflight and plan under the lock, the
 // confirmation, then the run. doc gets the plan and the steps as they are known.
-func bootstrap(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request, yes bool, doc *rolloutDocument) (err error) {
+func bootstrap(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request, yes bool, doc *rolloutDocument, log *runlog.Run) (err error) {
 	secrets, consts, err := checkedSpec(cmd.Context(), env)
 	if err != nil {
 		return err
@@ -94,7 +101,7 @@ func bootstrap(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Reque
 	if err := p.refused(); err != nil {
 		return err
 	}
-	if err := confirm(opts, yes, cmd.InOrStdin(), cmd.ErrOrStderr(), p.question(), "not bootstrapping "+env.Name); err != nil {
+	if err := confirm(ctx, opts, yes, cmd.InOrStdin(), cmd.ErrOrStderr(), p.question(), "not bootstrapping "+env.Name); err != nil {
 		return err
 	}
 	b, reader, err := newBootstrap(ctx, env, req, secrets, p, c)
@@ -102,7 +109,7 @@ func bootstrap(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Reque
 		return err
 	}
 	defer func() { _ = reader.Close() }()
-	return runBootstrap(ctx, env, out, st, b, reader, doc)
+	return runBootstrap(ctx, env, out, st, b, reader, doc, log)
 }
 
 // pageOut is where a command's human output goes, and its style: stdout, or nowhere with
@@ -170,14 +177,17 @@ func newBootstrap(ctx context.Context, env *fleet.Env, req wire.Request, secrets
 	}, reader, nil
 }
 
-// runBootstrap runs b, each step on out as it ends, then the summary with the shards owned
-// as the first frontend reads them.
-func runBootstrap(ctx context.Context, env *fleet.Env, out io.Writer, st term.Style, b *rollout.Bootstrap, reader *cluster.Reader, doc *rolloutDocument) error {
+// runBootstrap runs b, each step on out and in the run log as it ends, then the summary with
+// the shards owned as the first frontend reads them. Once the run started, out is only a
+// view of it: the run log is its record, so a reader that went away (tops ... | head) does not
+// stop it, and output that cannot be written is dropped.
+func runBootstrap(ctx context.Context, env *fleet.Env, out io.Writer, st term.Style, b *rollout.Bootstrap, reader *cluster.Reader, doc *rolloutDocument, log *runlog.Run) error {
 	start := time.Now()
-	if _, err := fmt.Fprintf(out, "\nbootstrap %s\n", doc.ApplyID); err != nil {
-		return err
+	_, _ = fmt.Fprintf(out, "\nbootstrap %s\n", doc.ApplyID)
+	b.Report = func(s rollout.Step) {
+		logStep(log, s)
+		_, _ = io.WriteString(out, stepLine(s, start, st))
 	}
-	b.Report = func(s rollout.Step) { _, _ = io.WriteString(out, stepLine(s, start, st)) }
 	steps, err := b.Run(ctx)
 	doc.Steps = append(doc.Steps, steps...)
 	if err != nil {
@@ -190,8 +200,8 @@ func runBootstrap(ctx context.Context, env *fleet.Env, out io.Writer, st term.St
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(out, bootstrapDone(env, doc.ApplyID, time.Since(start), owned, st))
-	return err
+	_, _ = io.WriteString(out, bootstrapDone(env, doc.ApplyID, time.Since(start), owned, st))
+	return nil
 }
 
 // frontendReader reads Temporal through the tunnel of each of env's frontend nodes.

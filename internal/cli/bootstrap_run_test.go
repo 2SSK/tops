@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,6 +62,76 @@ func TestBootstrapJSONBeforeConnect(t *testing.T) {
 	if !doc.endedBefore("bootstrap", "secrets.") {
 		t.Errorf("Rollout %+v, error %+v; want failed with the secrets.* that ended it, no plan, no step", doc, doc.Error)
 	}
+}
+
+// TestBootstrapRunLog: a bootstrap logs its run from the start, here one that ends before
+// dialling: who started it and its apply id, then the end with the result and the error's
+// code. Errors name the log.
+func TestBootstrapRunLog(t *testing.T) {
+	root := versionEnv(t, 22)
+	if err := os.Remove(filepath.Join(root, "environments", "qa", "secrets.env")); err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	opts, err := runAs(root, state, "-e", "qa", "bootstrap", "-y")
+	if term.ExitCode(err) != 4 {
+		t.Fatalf("err = %v, want the missing secrets.env (exit 4)", err)
+	}
+	logs, err := filepath.Glob(filepath.Join(state, "tops", "runs", "r-*.jsonl"))
+	if err != nil || len(logs) != 1 || opts.RunLog != logs[0] {
+		t.Fatalf("run logs %v (%v), errors name %q; want one, named", logs, err, opts.RunLog)
+	}
+	recs := runLog(t, logs[0], 2)
+	id, _ := recs[0]["apply_id"].(string)
+	if !applyIDPattern.MatchString(id) {
+		t.Errorf("apply id %q", id)
+	}
+	host, _ := os.Hostname()
+	for i, want := range []map[string]any{
+		{"msg": "start", "level": "INFO", "run_id": "r-" + id, "by": "ssk@" + host, "tops_version": Version},
+		{"msg": "end", "level": "ERROR", "result": "failed", "error_code": "secrets.invalid"},
+	} {
+		for k, v := range want {
+			if recs[i][k] != v {
+				t.Errorf("%s: %s = %v, want %v", want["msg"], k, recs[i][k], v)
+			}
+		}
+	}
+}
+
+// runAs runs tops as user ssk on the fleet at root, with its run logs under state.
+func runAs(root, state string, args ...string) (*Options, error) {
+	env := map[string]string{"XDG_STATE_HOME": state, "USER": "ssk"}
+	opts := &Options{Getenv: func(k string) string { return env[k] }, Getwd: func() (string, error) { return root, nil }}
+	cmd := NewRootCommand(opts)
+	cmd.SetOut(io.Discard)
+	cmd.SetArgs(args)
+	return opts, cmd.Execute()
+}
+
+// runLog is every record of the run log at path, checked to be n, each naming env qa and
+// bootstrap.
+func runLog(t *testing.T, path string, n int) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path) //nolint:gosec // the test's own directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recs []map[string]any
+	for line := range strings.Lines(string(data)) {
+		var r map[string]any
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		if r["env"] != "qa" || r["command"] != "bootstrap" {
+			t.Errorf("record %v: want env qa, command bootstrap", r)
+		}
+		recs = append(recs, r)
+	}
+	if len(recs) != n {
+		t.Fatalf("%d records, want %d:\n%s", len(recs), n, data)
+	}
+	return recs
 }
 
 // TestRolloutEnd: the error a run ended with is the Rollout's result and its error; a run

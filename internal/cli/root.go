@@ -23,6 +23,8 @@ type Options struct {
 	// Interactive says stdin and stderr are terminals: only then may tops ask (design brief
 	// "Streams, TTY and colour").
 	Interactive bool
+	// RunLog is the run log's file once the command started one: errors name it.
+	RunLog string
 }
 
 // NewRootCommand returns the tops root command with all subcommands attached.

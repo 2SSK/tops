@@ -728,8 +728,12 @@ nothing more.
 ### Run log
 
 tops logs each run with `slog.NewJSONHandler` to `${XDG_STATE_HOME:-~/.local/state}/tops/runs/<run-id>.jsonl`
-(newest 100). Every record carries `run_id`, `env`, `cluster`; per-step records add `node`, `role`, `op`,
-`duration_ms`, `result`. `--debug` also writes text records to stderr. Secrets are a `secret.Value` type whose
+(newest 100), times in UTC. Every record carries `run_id`, `env`, `cluster`, `command`; a run opens with a
+`start` record (`by`, `apply_id`, `tops_version`), adds a `step` record as each step ends (`node`, `role`,
+`action`, `duration_ms`, `result`, and `error` when it failed) and closes with an `end` record (`result`, and
+`error_code` and `error` unless ok). Errors name the file. Once a run has started, stdout is only a view of
+it and the run log its record: SIGPIPE is ignored, and a reader that goes away (`tops … | head`) does not stop
+the run. `--debug` also writes text records to stderr. Secrets are a `secret.Value` type whose
 `String()` and `LogValue()` return `***`. Read-only offline commands (`validate`, `knobs`, `diff`) do not
 write a run log.
 

@@ -178,7 +178,7 @@ type result struct {
 func tops(t *testing.T, root string, args ...string) result {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), *topsBin, args...) //nolint:gosec // the binary under test
-	cmd.Env = append(os.Environ(), "TOPS_ROOT="+root)
+	cmd.Env = topsEnv(root, t.TempDir())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -192,6 +192,12 @@ func tops(t *testing.T, root string, args ...string) result {
 	}
 	t.Logf("tops %s: exit %d", strings.Join(args, " "), r.exit)
 	return r
+}
+
+// topsEnv is the environment of tops on the fleet at root, with its run logs under state,
+// not the operator's.
+func topsEnv(root, state string) []string {
+	return append(os.Environ(), "TOPS_ROOT="+root, "XDG_STATE_HOME="+state)
 }
 
 // onNode runs a read-only command on a node as root, over the lab's own SSH config.

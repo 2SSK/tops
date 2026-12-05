@@ -22,10 +22,14 @@ const fixture = "../fleet/testdata/fleet"
 func run(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
+	state := t.TempDir() // run logs
 	cmd := NewRootCommand(&Options{
 		Getenv: func(k string) string {
-			if k == "LANG" {
+			switch k {
+			case "LANG":
 				return "C.UTF-8"
+			case "XDG_STATE_HOME":
+				return state
 			}
 			return ""
 		},

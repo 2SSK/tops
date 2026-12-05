@@ -3,7 +3,14 @@
 package e2e
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,4 +108,60 @@ func TestBootstrapAgain(t *testing.T) {
 			t.Errorf("%s %s start: %s, want skipped: an earlier run started it", s.Node, s.Role, s.Result)
 		}
 	}
+}
+
+// TestBootstrapReaderGone: a reader that leaves once the run started (tops … | head) does not
+// stop it. tops is not killed by SIGPIPE, the run ends, it exits 0 and its run log says ok.
+func TestBootstrapReaderGone(t *testing.T) {
+	needCluster(t)
+	stdout, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), *topsBin, "-e", "lab", "bootstrap", "-y") //nolint:gosec // the binary under test
+	cmd.Env, cmd.Stdout = topsEnv(fleetRoot(t), state), w
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close() // tops has its own copy
+	readUntil(stdout, "bootstrap ")
+	_ = stdout.Close() // the run has started: leave
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("tops: %v, want exit 0\n%s", err, stderr.String())
+	}
+	if end := lastRecord(t, state); end["msg"] != "end" || end["result"] != "ok" {
+		t.Errorf("the run log ends with %v, want the end, ok", end)
+	}
+}
+
+// readUntil reads r until a line that starts with prefix, or its end.
+func readUntil(r io.Reader, prefix string) {
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		if strings.HasPrefix(sc.Text(), prefix) {
+			return
+		}
+	}
+}
+
+// lastRecord is the last record of the one run log under state.
+func lastRecord(t *testing.T, state string) map[string]any {
+	t.Helper()
+	logs, err := filepath.Glob(filepath.Join(state, "tops", "runs", "*.jsonl"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("run logs %v (%v), want one", logs, err)
+	}
+	data, err := os.ReadFile(logs[0]) //nolint:gosec // the test's own directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &rec); err != nil {
+		t.Fatalf("%s: %v", lines[len(lines)-1], err)
+	}
+	return rec
 }
