@@ -16,16 +16,21 @@ import (
 // tcpListen is the state of a listening socket in /proc/net/tcp: TCP_LISTEN, in hex.
 const tcpListen = "0A"
 
-// Listeners returns every listening TCP socket, IPv4 and IPv6, with the processes that
-// hold it, sorted by port and address.
+// Listeners returns every listening TCP socket, IPv4 and IPv6, with the user that owns it
+// and the processes that hod it, sorted by port and address. Root without CAP_SYS_PTRACE,
+// as in container, cannot see the sockets of another user's process: the user it can.
 func (h Host) Listeners() ([]wire.Listener, error) {
 	owners, err := h.socketOwners()
 	if err != nil {
 		return nil, err
 	}
+	users, _, err := readIDs(filepath.Join(h.Etc, "passwd"))
+	if err != nil {
+		return nil, err
+	}
 	listeners := []wire.Listener{}
 	for _, table := range []string{"net/tcp", "net/tcp6"} {
-		found, err := h.listening(table, owners)
+		found, err := h.listening(table, owners, users)
 		if err != nil {
 			return nil, err
 		}
@@ -42,7 +47,7 @@ func (h Host) Listeners() ([]wire.Listener, error) {
 
 // listening reads one table of /proc/net and returns its listening sockets. A line is
 // "sl local_address rem_address st ... uid timeout inode ...", addresses in hex.
-func (h Host) listening(table string, owners map[string][]string) ([]wire.Listener, error) {
+func (h Host) listening(table string, owners map[string][]string, users map[uint32]string) ([]wire.Listener, error) {
 	b, err := os.ReadFile(filepath.Clean(filepath.Join(h.Proc, table)))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", table, err)
@@ -57,7 +62,11 @@ func (h Host) listening(table string, owners map[string][]string) ([]wire.Listen
 		if err != nil {
 			return nil, fmt.Errorf("%s line %d: %w", table, i, err)
 		}
-		found = append(found, wire.Listener{Port: port, Address: addr, Process: strings.Join(owners[f[9]], ",")})
+		uid, err := strconv.ParseUint(f[7], 10, 32)
+		if err != nil {
+			return nil, fmt.Errorf("%s line %d: bad uid %q", table, i, f[7])
+		}
+		found = append(found, wire.Listener{Port: port, Address: addr, Process: strings.Join(owners[f[9]], ","), User: nameOr(users, uint32(uid))})
 	}
 	return found, nil
 }
@@ -85,7 +94,7 @@ func parseAddress(s string) (string, int, error) {
 	return addr.String(), int(port), nil
 }
 
-// socketOwners maps ecah socket inode to the sorted names of the processes holding it,
+// socketOwners maps each socket inode to the sorted names of the processes holding it,
 // from the /proc/<pid>/fd links that read "socket:[<inode>]". Processes that exit while
 // this runs are skipped.
 func (h Host) socketOwners() (map[string][]string, error) {

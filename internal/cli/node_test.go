@@ -18,12 +18,13 @@ import (
 func fakeNode(t *testing.T) helper.Host {
 	t.Helper()
 	root := t.TempDir()
-	for name, content := range map[string]string{
+	for name, content := range map[string]string{ //nolint:gosec // G101: /etc/passwd names users, it holds no password
 		"proc/meminfo":             "MemTotal: 2097152 kB\n",
 		"proc/stat":                "cpu  1 2 3\ncpu0 1 2 3\ncpu1 1 2 3\n",
 		"proc/1/cgroup":            "0::/init.scope\n",
 		"proc/sys/kernel/hostname": "vps-01\n",
 		"etc/machine-id":           "99dd89667394438f8f128b862b8bb427\n",
+		"etc/passwd":               "root:x:0:0:root:/root:/bin/bash\n",
 		"etc/os-release":           "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
 		"proc/net/tcp":             "  sl  local_address rem_address   st\n",
 		"proc/net/tcp6":            "  sl  local_address remote_address st\n",

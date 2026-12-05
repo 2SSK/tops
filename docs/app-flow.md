@@ -305,7 +305,9 @@ Lock: yes. Nodes: Connect. Journey 2 has the full sequence.
 1. Lock all nodes.
 2. Preflight in parallel: Ubuntu 24.04; sizing fits; every port of the node's roles free (TRD "Ports";
    from T6 also 9100, 80, and 8080 on `ui` nodes); no `temporal@*` unit (unless resuming); clock synced
-   (warning). Resuming, the units and a `temporal-server` on the ports are the cluster's own.
+   (warning). Resuming, the units and sockets of the `temporal` user on the ports are the cluster's own: the
+   user, not the process, because root in a container without `CAP_SYS_PTRACE` cannot see another user's
+   processes (seen on the lab).
 3. Datastore preflight through a tunnel: reachable; `cluster_metadata_info` empty or naming this cluster
    (resume); both databases owned by the spec's user, or missing and it may create them; DB budget fits.
 4. Plan (every file per node and role, releases, databases, namespaces); confirm.

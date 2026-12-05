@@ -100,19 +100,21 @@ func CheckNode(n spec.Node, h wire.Hello, units map[string]wire.UnitState, resum
 	return nil, nil
 }
 
-// heldPorts says, for each port of roles that a listener holds, which process holds it, in
-// the order of the roles and their ports.
+// heldPorts says for each port of roles that a listener holds, which process holds it, in
+// the order of the roles and their ports. Resuming, a port the temporal user holds is the
+// cluster's own: tops runs every role as that user. The user, not the process, because a
+// node may hide another user's processes from root (a container without CAP_SYS_PTRACE).
 func heldPorts(roles []string, listeners []wire.Listener, resume bool) []string {
 	var held []string
 	for _, role := range roles {
 		for _, port := range render.PortsOf(role).Listening() {
 			i := slices.IndexFunc(listeners, func(l wire.Listener) bool { return l.Port == port })
-			if i < 0 || resume && listeners[i].Process == "temporal-server" {
+			if i < 0 || resume && listeners[i].User == "temporal" {
 				continue
 			}
 			by := listeners[i].Process
 			if by == "" {
-				by = "a process tops cannot see"
+				by = "a process of " + listeners[i].User + " that tops cannot see"
 			}
 			held = append(held, fmt.Sprintf("%d is used by %s", port, by))
 		}

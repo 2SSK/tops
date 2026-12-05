@@ -90,11 +90,11 @@ func TestBootstrapPageFresh(t *testing.T) {
 }
 
 // TestBootstrapPlanResume: a store that holds this cluster resumes: the nodes' own units and
-// temporal-server on their ports are no refusal, and the page says so.
+// temporal's sockets on their ports are no refusal, and the page says so.
 func TestBootstrapPlanResume(t *testing.T) {
 	hellos := bootHellos()
 	for i := range hellos {
-		hellos[i].Listeners = append(hellos[i].Listeners, wire.Listener{Port: 7233, Address: "10.80.0.11", Process: "temporal-server"})
+		hellos[i].Listeners = append(hellos[i].Listeners, wire.Listener{Port: 7233, Address: "10.80.0.11", User: "temporal"})
 	}
 	running := func(i int, args wire.FactsArgs) wire.Facts {
 		f := bare(i, args)

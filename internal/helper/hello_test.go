@@ -11,12 +11,13 @@ import (
 
 // node is a fake 16 GiB, 12-CPU VPS with no cgroup limit, as the files hello reads.
 func node() map[string]string {
-	return map[string]string{
+	return map[string]string{ //nolint:gosec // G101: /etc/passwd names users, it holds no password
 		"proc/meminfo":             meminfo,
 		"proc/stat":                stat,
 		"proc/1/cgroup":            "0::/init.scope\n",
 		"proc/sys/kernel/hostname": "vps-01\n",
 		"etc/machine-id":           "99dd89667394438f8f128b862b8bb427\n",
+		"etc/passwd":               "root:x:0:0:root:/root:/bin/bash\n",
 		"proc/net/tcp":             tcpHeader,
 		"proc/net/tcp6":            tcp6Header,
 		"etc/os-release":           "PRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n",

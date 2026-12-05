@@ -92,6 +92,7 @@ type Listener struct {
 	Port    int    `json:"port"`
 	Address string `json:"address"` // "0.0.0.0", "::", "127.0.0.1"
 	Process string `json:"process"` // comm of each holder, sorted and joined: "sshd,systemd"; "" if none is visible
+	User    string `json:"user"`    // the socket's owner, which /proc/net shows even when its process is hidden
 }
 
 // FactsArgs asks for the state of the files tops renders.

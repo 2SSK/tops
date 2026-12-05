@@ -70,12 +70,13 @@ var (
 
 // fresh is a node as the lab makes it: Ubuntu 24.04, sshd, a synchronized clock.
 func fresh(listeners ...wire.Listener) wire.Hello {
-	return wire.Hello{OS: "ubuntu 24.04", ClockSynced: true, Listeners: append([]wire.Listener{{Port: 22, Address: "0.0.0.0", Process: "sshd"}}, listeners...)}
+	return wire.Hello{OS: "ubuntu 24.04", ClockSynced: true, Listeners: append([]wire.Listener{{Port: 22, Address: "0.0.0.0", Process: "sshd", User: "root"}}, listeners...)}
 }
 
 func TestCheckNode(t *testing.T) {
 	temporal := map[string]wire.UnitState{"temporal@history.service": {Active: "active"}, "temporal@frontend.service": {Active: "active"}}
-	running := fresh(wire.Listener{Port: 7233, Address: "10.80.0.11", Process: "temporal-server"})
+	running := fresh(wire.Listener{Port: 7233, Address: "10.80.0.11", Process: "temporal-server", User: "temporal"})
+	hidden := fresh(wire.Listener{Port: 7233, Address: "10.80.0.11", User: "temporal"}) // as root sees it in a container
 	for _, tc := range []struct {
 		name   string
 		node   spec.Node
@@ -94,14 +95,20 @@ func TestCheckNode(t *testing.T) {
 			code: "refused.node_in_use", why: "temporal@worker.service exists and the store is empty"},
 		{name: "the ui alone is not Temporal", node: vps01, hello: fresh(), units: map[string]wire.UnitState{"temporal-ui.service": {}}},
 		{name: "resume onto its own", node: vps01, hello: running, units: temporal, resume: true},
+		{name: "resume onto its own, the process hidden", node: vps01, hello: hidden, units: temporal, resume: true},
+		{name: "hidden, not resuming", node: vps01, hello: hidden,
+			code: "refused.ports_in_use", why: "7233 is used by a process of temporal that tops cannot see"},
+		{name: "resume, temporal-server of another user", node: vps01, resume: true,
+			hello: fresh(wire.Listener{Port: 7233, Address: "0.0.0.0", Process: "temporal-server", User: "deploy"}),
+			code:  "refused.ports_in_use", why: "7233 is used by temporal-server"},
 		{name: "ports held", node: vps01, hello: fresh(
-			wire.Listener{Port: 7233, Address: "0.0.0.0", Process: "nginx"}, wire.Listener{Port: 7233, Address: "::", Process: "nginx"},
-			wire.Listener{Port: 9234, Address: "0.0.0.0"}),
-			code: "refused.ports_in_use", why: "7233 is used by nginx; 9234 is used by a process tops cannot see"},
+			wire.Listener{Port: 7233, Address: "0.0.0.0", Process: "nginx", User: "root"}, wire.Listener{Port: 7233, Address: "::", Process: "nginx", User: "root"},
+			wire.Listener{Port: 9234, Address: "0.0.0.0", User: "postgres"}),
+			code: "refused.ports_in_use", why: "7233 is used by nginx; 9234 is used by a process of postgres that tops cannot see"},
 		{name: "a port of a role the node does not run", node: vps03, hello: fresh(wire.Listener{Port: 7234, Address: "0.0.0.0", Process: "nginx"})},
 		{name: "temporal-server not resuming", node: vps01, hello: running,
 			code: "refused.ports_in_use", why: "7233 is used by temporal-server"},
-		{name: "resume, another process", node: vps01, hello: fresh(wire.Listener{Port: 6935, Address: "0.0.0.0", Process: "nginx"}), resume: true,
+		{name: "resume, another process", node: vps01, hello: fresh(wire.Listener{Port: 6935, Address: "0.0.0.0", Process: "nginx", User: "www-data"}), resume: true,
 			code: "refused.ports_in_use", why: "6935 is used by nginx"},
 		{name: "OS first", node: vps01, hello: wire.Hello{OS: "debian 12", Listeners: running.Listeners}, units: temporal,
 			code: "refused.unsupported_os", why: "debian 12; tops supports ubuntu 24.04"},
