@@ -17,11 +17,12 @@ type Cluster struct {
 	decoded     []Problem
 }
 
-// Temporal selects the Temporal server and CLI releases.
+// Temporal selects the Temporal server and CLI releases, and where the nodes download them.
 type Temporal struct {
 	Version  string `yaml:"version"`
 	CLI      string `yaml:"cli"`
 	LogLevel string `yaml:"logLevel"`
+	Mirror   string `yaml:"mirror"` // serves the release archives under GitHub's paths; "" is GitHub
 }
 
 // Persistence names the datastore. Exactly one kind is set.

@@ -3,6 +3,7 @@ package spec
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -124,6 +125,16 @@ func validateTemporal(ps *problems, t Temporal) {
 	if !slices.Contains(logLevels, t.LogLevel) {
 		ps.addf("temporal.logLevel", "%q must be one of %s", t.LogLevel, strings.Join(logLevels, ", "))
 	}
+	if t.Mirror != "" && !mirrorURL(t.Mirror) {
+		ps.addf("temporal.mirror", "%q must be an http or https URL like http://10.80.0.21, with no / at the end", t.Mirror)
+	}
+}
+
+// mirrorURL says s can be a release mirror: http or https, a host, and a path GitHub's paths
+// are appended to. No user: the spec is in git, and a password with it.
+func mirrorURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && !strings.HasSuffix(s, "/")
 }
 
 func checkPort(ps *problems, path string, port int) {

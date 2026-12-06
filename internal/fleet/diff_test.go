@@ -89,6 +89,24 @@ func TestDiffChanged(t *testing.T) {
 	}
 }
 
+// TestDiffMirror: each environment downloads releases from where it can: its mirror is by
+// design, never promoted.
+func TestDiffMirror(t *testing.T) {
+	lab, staging := load(t, fixture, "lab"), load(t, fixture, "staging")
+	lab.Cluster.Temporal.Mirror = "http://10.80.0.21"
+	d, err := Diff(lab, staging)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Difference{Path: "temporal.mirror", From: "http://10.80.0.21", To: ""}
+	if i := slices.IndexFunc(d.ByDesign, func(diff Difference) bool { return diff.Path == want.Path }); i < 0 || !reflect.DeepEqual(d.ByDesign[i], want) {
+		t.Errorf("by design = %+v, want %+v among them", d.ByDesign, want)
+	}
+	if slices.ContainsFunc(d.Promotable, func(diff Difference) bool { return diff.Path == want.Path }) {
+		t.Errorf("promotable = %+v, want no mirror", d.Promotable)
+	}
+}
+
 func TestDiffErrors(t *testing.T) {
 	bad := labWith(t, "base/common.yaml", "a: [\n")
 	good := load(t, fixture, "staging")

@@ -1,6 +1,7 @@
 // Package release finds and fetches the releases tops installs (TRD "Releases"): Temporal's
 // server and CLI, and tops' own linux helpers. The workstation fetches checksums.txt over TLS
-// and passes each archive's sha256 on; a node only compares.
+// from GitHub and passes each archive's sha256 on; a node only compares, so a mirror it
+// downloads the archive from cannot change what it accepts.
 package release
 
 import (
@@ -42,16 +43,18 @@ var kinds = map[Kind]struct {
 
 // Fetcher downloads release assets. Base is where GitHub serves them; tests use a local server.
 type Fetcher struct {
-	HTTP *http.Client
-	Base string // GitHub
+	HTTP   *http.Client
+	Base   string // GitHub: always the  checksums
+	Mirror string // the spec's temporal.mirror: the archives, under GitHub's paths; "" is Base
 }
 
-// Resolve is what a node needs to stage kind at version for arch: the archive's URL, its sha256
-// from the release's checksums.txt, and the binaries to extract.
+// Resolve is what a node needs to stage kind at version for arch: the archive's URL, on the
+// mirror when there is one, its sha256 from the release's checksums.txt on GitHub, and the
+// binaries to extract.
 func (f Fetcher) Resolve(ctx context.Context, kind Kind, version, arch string) (wire.Download, error) {
 	k := kinds[kind]
-	dir := fmt.Sprintf("%s/%s/releases/download/v%s/", f.Base, k.repo, version)
-	sums, err := f.Get(ctx, dir+"checksums.txt", MaxChecksums)
+	dir := fmt.Sprintf("/%s/releases/download/v%s/", k.repo, version)
+	sums, err := f.Get(ctx, f.Base+dir+"checksums.txt", MaxChecksums)
 	if err != nil {
 		return wire.Download{}, err
 	}
@@ -60,7 +63,11 @@ func (f Fetcher) Resolve(ctx context.Context, kind Kind, version, arch string) (
 	if err != nil {
 		return wire.Download{}, err
 	}
-	return wire.Download{Kind: string(kind), Version: version, URL: dir + asset, SHA256: sum, Extract: k.extract}, nil
+	from := f.Base
+	if f.Mirror != "" {
+		from = f.Mirror
+	}
+	return wire.Download{Kind: string(kind), Version: version, URL: from + dir + asset, SHA256: sum, Extract: k.extract}, nil
 }
 
 // Get fetches url, at most limit bytes.

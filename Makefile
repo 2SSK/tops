@@ -59,11 +59,12 @@ $(LAB_SECRETS):
 	(umask 077 && printf 'TOPS_PG_PASSWORD=%s\n' "$$(openssl rand -hex 24)" > $@)
 
 lab-up: $(LAB_SECRETS)
+	test/e2e/mirror.sh
 	cp test/e2e/vpslab.override.yaml lab/compose.override.yaml
 	$(MAKE) -C lab up
 	$(LAB_PG) up -d --wait
 
-# vps-pg stays attached to the network, so it goes first or the network cannot be removed.
+# vps-pg and vps-mirror stay attached to the network, so they go first or the network cannot be removed.
 lab-down: $(LAB_SECRETS)
 	$(LAB_PG) down
 	$(MAKE) -C lab down

@@ -240,7 +240,7 @@ merged per role):
 | Group      | Fields                                                                                                          | Shown                                  |
 | ---------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | Promotable | `temporal.version`, `temporal.cli`, `temporal.logLevel`, `ui.version`, `namespaces`, every overrides key        | Always; exit 2 if any differs          |
-| By design  | `cluster`, `shards`, persistence, `ssh`, `access`, `nodes` (shown as a shape: node count, roles per node), pins | With `-v`; never affects the exit code |
+| By design  | `cluster`, `temporal.mirror`, `shards`, persistence, `ssh`, `access`, `nodes` (shown as a shape: node count, roles per node), pins | With `-v`; never affects the exit code |
 
 `tops promote <from> <to> [--only versions|namespaces|settings] [--partial] [-y]` writes the promotable
 values of `<from>` into `<to>`'s `cluster.yaml` and `overrides.yaml` through `yaml.Node` (comments and order
@@ -745,7 +745,7 @@ write a run log.
 | Host identity | Strict known_hosts; no TOFU                                                                                                                                                                                                                        |
 | Shell         | Exactly `uname -m`, `sudo -n true`, the upload and the helper call (H2).                                                                                                                                                                           |
 | Secrets       | `environments/<env>/secrets.env` 0600, untracked; in transit only on helper stdin; on nodes only `temporal.env` (0600) and its snapshots; masked in diffs; hashes only in history; never in argv (schema tools get them through their environment) |
-| Binaries      | Workstation fetches `checksums.txt` over TLS; the node verifies the sha256 before extracting                                                                                                                                                       |
+| Binaries      | Workstation fetches `checksums.txt` over TLS from GitHub, also with `temporal.mirror`; the node downloads the archive (from the mirror when set) and verifies the sha256 before extracting, so a mirror cannot change what is installed                                                                                                                                                       |
 | Unit sandbox  | `temporal@.service`: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `ReadWritePaths=/var/lib/temporal`; `temporal-ui.service`: `DynamicUser=yes`                                                                          |
 | Network       | tops never widens `access.*`; plain gRPC on 7233 stays (mTLS deferred)                                                                                                                                                                             |
 | Supply chain  | `govulncheck` in CI; dependencies pinned in `go.sum`; releases with SBOM and provenance                                                                                                                                                            |

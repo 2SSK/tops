@@ -154,7 +154,7 @@ func newBootstrap(ctx context.Context, env *fleet.Env, req wire.Request, secrets
 	for i, n := range p.run {
 		arches[i] = n.Arch
 	}
-	fetch := release.Fetcher{HTTP: &http.Client{Timeout: time.Minute}, Base: release.GitHub}
+	fetch := release.Fetcher{HTTP: &http.Client{Timeout: time.Minute}, Base: release.GitHub, Mirror: env.Cluster.Temporal.Mirror}
 	stages, err := rollout.Stages(ctx, fetch, env.Cluster.Temporal, arches)
 	if err != nil {
 		return nil, nil, err

@@ -47,5 +47,8 @@ completions/
 /e2e-report.json
 /e2e-report.txt
 
+# The e2e fleet's release mirror, filled by make lab-up
+/test/e2e/mirror/
+
 # Raw sampler output for T2.1b
 /test/e2e/samples/

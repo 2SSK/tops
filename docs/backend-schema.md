@@ -66,6 +66,7 @@ temporal:
   version: 1.31.3
   cli: 1.9.1
   logLevel: info
+  mirror: http://10.80.0.21
 shards: 512
 persistence:
   postgres:
@@ -115,6 +116,7 @@ has no `ui` block and no `ui` role; before T2.4 no `pin`.
 | `temporal.version`                   | semver            | required           | `^\d+\.\d+\.\d+$`; minor 1.30 or 1.31 (D13)                                                | Upgrade       | done  |
 | `temporal.cli`                       | semver            | required           | `^\d+\.\d+\.\d+$`; release exists (checked at stage)                                       | apply         | done  |
 | `temporal.logLevel`                  | enum              | `info`             | `debug`, `info`, `warn`, `error`                                                           | apply (restart all) | done |
+| `temporal.mirror`                    | URL               | none (GitHub)      | `http` or `https`, a host, no user, query or trailing `/`; serves the release archives under GitHub's paths (`/temporalio/temporal/releases/download/v1.31.3/…`). Checksums still come from GitHub | apply (nothing restarts; by design per environment) | T3.8 |
 | `shards`                             | int               | required           | 1-16384                                                                                    | Fixed         | done  |
 | `persistence.postgres.host`          | string            | required           | IPv4 or DNS name                                                                           | apply (identity-checked) | done |
 | `persistence.postgres.port`          | int               | `5432`             | 1-65535                                                                                    | apply (identity-checked) | done |

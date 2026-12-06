@@ -88,6 +88,21 @@ func TestResolveURLsAreGitHubs(t *testing.T) {
 	}
 }
 
+// TestResolveMirror: with a mirror, a node downloads the archive from it, under GitHub's
+// path, while its sha256 still comes from GitHub's checksums.txt: the mirror is never read.
+func TestResolveMirror(t *testing.T) {
+	f := github(t, map[string]string{"/temporalio/temporal/releases/download/v1.31.3/checksums.txt": serverSums})
+	f.Mirror = "http://10.80.0.21"
+	got, err := f.Resolve(t.Context(), Server, "1.31.3", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "http://10.80.0.21/temporalio/temporal/releases/download/v1.31.3/temporal_1.31.3_linux_amd64.tar.gz"
+	if got.URL != want || got.SHA256 != "f2c3bf9f1115b506259e5972a62c38257296c043e15798358c3fb758625b96b8" {
+		t.Errorf("Resolve = %s %s, want %s and GitHub's sha256", got.URL, got.SHA256, want)
+	}
+}
+
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

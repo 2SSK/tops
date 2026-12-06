@@ -76,6 +76,7 @@ func promotable(env *Env) (map[string]any, error) {
 func byDesign(c *spec.Cluster) map[string]any {
 	values := map[string]any{
 		"cluster":             c.Cluster,
+		"temporal.mirror":     c.Temporal.Mirror,
 		"shards":              strconv.Itoa(c.Shards),
 		"ssh.user":            c.SSH.User,
 		"ssh.port":            strconv.Itoa(c.SSH.Port),

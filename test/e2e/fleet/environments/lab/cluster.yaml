@@ -1,10 +1,11 @@
-# The e2e fixture: VPSLAB's three nodes and vps-pg. The harness copies this fleet to a temporary
-# root and replaces LAB/ with the absolute path of the VPSLAB checkout (-lab).
+# The e2e fixture: VPSLAB's three nodes, vps-pg and vps-mirror. The harness copies this fleet to a
+# temporary root and replaces LAB/ with the absolute path of the VPSLAB checkout (-lab).
 cluster: tops-e2e
 temporal:
   version: 1.31.3
   cli: 1.9.1
   logLevel: info
+  mirror: http://10.80.0.21 # vps-mirror: make lab-up fills it
 shards: 512
 persistence:
   postgres:
