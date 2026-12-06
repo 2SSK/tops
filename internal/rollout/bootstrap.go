@@ -69,6 +69,7 @@ type Bootstrap struct {
 	Schema     wire.Schema
 	Record     wire.History     // command, by, tops version, env, cluster, spec hash; Run adds the rest
 	Now        func() time.Time // the workstation's clock
+	Began      func(Step)       // each step as it begins, for the live line; nil tells nothing
 	Report     func(Step)       // each step as it ends, for the progress line; nil reports nothing
 }
 
@@ -136,9 +137,10 @@ func (r *run) each(ctx context.Context, action string, do func(ctx context.Conte
 	return g.Wait()
 }
 
-// step runs do as one step and reports it.
+// step runs do as one step: tells it began, then reports it.
 func (r *run) step(node, role, action string, do func() error) error {
 	start := r.b.Now()
+	r.began(Step{Node: node, Role: role, Action: action, StartedAt: start})
 	err := do()
 	s := Step{Node: node, Role: role, Action: action, StartedAt: start, DurationMs: r.b.Now().Sub(start).Milliseconds(), Result: "ok"}
 	if err != nil {
@@ -146,6 +148,16 @@ func (r *run) step(node, role, action string, do func() error) error {
 	}
 	r.report(s)
 	return err
+}
+
+// began tells Began that s began. Began and Report are called one at a time, also when
+// steps run in parallel.
+func (r *run) began(s Step) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.b.Began != nil {
+		r.b.Began(s)
+	}
 }
 
 func (r *run) report(s Step) {

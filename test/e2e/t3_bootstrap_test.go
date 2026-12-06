@@ -19,15 +19,16 @@ import (
 // The T3 acceptance (implementation plan "T3 acceptance"). These run after the T2 tests, which
 // need the lab bare: go test runs a package's tests file by file, in the order of the names.
 
-// bootstrapped says TestBootstrapFreshLab left a running cluster: the tests after it need one,
-// and without it they would only repeat its failure.
+// bootstrapped says TestBootstrapFreshLab left a running cluster, also when it failed for
+// taking too long: the tests after it need one, and without it they would only repeat its
+// failure.
 var bootstrapped bool
 
-// needCluster skips t when the fresh bootstrap failed.
+// needCluster skips t when the fresh bootstrap left no cluster.
 func needCluster(t *testing.T) {
 	t.Helper()
 	if !bootstrapped {
-		t.Skip("no cluster: TestBootstrapFreshLab failed")
+		t.Skip("no cluster: TestBootstrapFreshLab left none")
 	}
 }
 
@@ -36,11 +37,12 @@ type rolloutJSON struct {
 	ApplyID string `json:"applyId"`
 	Result  string `json:"result"`
 	Steps   []struct {
-		Node   string `json:"node"`
-		Role   string `json:"role"`
-		Action string `json:"action"`
-		Result string `json:"result"`
-		Error  string `json:"error"`
+		Node       string `json:"node"`
+		Role       string `json:"role"`
+		Action     string `json:"action"`
+		DurationMs int64  `json:"durationMs"`
+		Result     string `json:"result"`
+		Error      string `json:"error"`
 	} `json:"steps"`
 	Error *struct {
 		Code string `json:"code"`
@@ -49,11 +51,12 @@ type rolloutJSON struct {
 	} `json:"error"`
 }
 
-// steps is doc's steps, one per line, for a failure message.
+// steps is doc's steps, one per line with how long each took, for a failure message.
 func (doc rolloutJSON) steps() string {
 	var b strings.Builder
 	for _, s := range doc.Steps {
-		fmt.Fprintf(&b, "%s %s %s: %s %s\n", s.Node, s.Role, s.Action, s.Result, s.Error)
+		took := time.Duration(s.DurationMs) * time.Millisecond
+		fmt.Fprintf(&b, "%s %s %s: %s %s %s\n", s.Node, s.Role, s.Action, s.Result, took.Round(time.Second), s.Error)
 	}
 	return b.String()
 }
@@ -68,6 +71,14 @@ func TestBootstrapFreshLab(t *testing.T) {
 	if r.exit != 0 || doc.Result != "ok" {
 		t.Fatalf("exit %d, result %q, error %+v\nsteps:\n%s\nstderr:\n%s", r.exit, doc.Result, doc.Error, doc.steps(), r.stderr)
 	}
+	for node, roles := range labRoles {
+		active := strings.TrimSpace(onNode(t, node, `systemctl list-units --state=active --no-legend "temporal@*" | wc -l`))
+		if active != fmt.Sprint(len(roles)) {
+			t.Errorf("%s: %s active temporal@ units, want %d", node, active, len(roles))
+		}
+	}
+	bootstrapped = !t.Failed()
+	t.Logf("bootstrap took %s; steps:\n%s", took.Round(time.Second), doc.steps()) // where a lab's time goes
 	if took > 5*time.Minute {
 		t.Errorf("bootstrap took %s, want under 5m", took.Round(time.Second))
 	}
@@ -76,13 +87,6 @@ func TestBootstrapFreshLab(t *testing.T) {
 			t.Errorf("%s %s %s: %s, want ok on a fresh lab", s.Node, s.Role, s.Action, s.Result)
 		}
 	}
-	for node, roles := range labRoles {
-		active := strings.TrimSpace(onNode(t, node, `systemctl list-units --state=active --no-legend "temporal@*" | wc -l`))
-		if active != fmt.Sprint(len(roles)) {
-			t.Errorf("%s: %s active temporal@ units, want %d", node, active, len(roles))
-		}
-	}
-	bootstrapped = !t.Failed()
 }
 
 // TestBootstrapSecondPlanClean is "Second plan clean": what bootstrap wrote is what plan

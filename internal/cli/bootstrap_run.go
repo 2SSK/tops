@@ -109,7 +109,8 @@ func bootstrap(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Reque
 		return err
 	}
 	defer func() { _ = reader.Close() }()
-	return runBootstrap(ctx, env, out, st, b, reader, doc, log)
+	view := &progress{out: out, live: liveLine(cmd, opts), style: st, now: time.Now}
+	return runBootstrap(ctx, env, view, b, reader, doc, log)
 }
 
 // pageOut is where a command's human output goes, and its style: stdout, or nowhere with
@@ -177,18 +178,24 @@ func newBootstrap(ctx context.Context, env *fleet.Env, req wire.Request, secrets
 	}, reader, nil
 }
 
-// runBootstrap runs b, each step on out and in the run log as it ends, then the summary with
-// the shards owned as the first frontend reads them. Once the run started, out is only a
-// view of it: the run log is its record, so a reader that went away (tops ... | head) does not
-// stop it, and output that cannot be written is dropped.
-func runBootstrap(ctx context.Context, env *fleet.Env, out io.Writer, st term.Style, b *rollout.Bootstrap, reader *cluster.Reader, doc *rolloutDocument, log *runlog.Run) error {
-	start := time.Now()
-	_, _ = fmt.Fprintf(out, "\nbootstrap %s\n", doc.ApplyID)
+// runBootstrap runs b: each step on p's out and in the run log as it ends, the steps running
+// on p's live line, then the summary with the shards owned as the first frontend reads them.
+// Once the run started, out is only a view of it: the run log is its record, so a reader
+// that went away (tops ... | head) does not stop it, and output that c annot be written is
+// dropped.
+func runBootstrap(ctx context.Context, env *fleet.Env, p *progress, b *rollout.Bootstrap, reader *cluster.Reader, doc *rolloutDocument, log *runlog.Run) error {
+	p.start = p.now()
+	_, _ = fmt.Fprintf(p.out, "\nbootstrap %s\n", doc.ApplyID)
+	b.Began = p.began
 	b.Report = func(s rollout.Step) {
 		logStep(log, s)
-		_, _ = io.WriteString(out, stepLine(s, start, st))
+		p.ended(s)
 	}
+	tick := time.NewTicker(time.Second)
+	stop := p.redraw(tick.C)
 	steps, err := b.Run(ctx)
+	tick.Stop()
+	stop() // the line is cleared before anything else is written: the summary, or the error
 	doc.Steps = append(doc.Steps, steps...)
 	if err != nil {
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
@@ -200,7 +207,7 @@ func runBootstrap(ctx context.Context, env *fleet.Env, out io.Writer, st term.St
 	if err != nil {
 		return err
 	}
-	_, _ = io.WriteString(out, bootstrapDone(env, doc.ApplyID, time.Since(start), owned, st))
+	_, _ = io.WriteString(p.out, bootstrapDone(env, doc.ApplyID, p.now().Sub(p.start), owned, p.style))
 	return nil
 }
 

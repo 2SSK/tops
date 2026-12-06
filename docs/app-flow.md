@@ -334,7 +334,8 @@ Lock: yes. Nodes: Connect. Journey 2 has the full sequence.
 | A role not healthy in time        | `rollout.role_unhealthy` (condition, journal tail) | 1 | Partial cluster; fix, re-run |
 | A frontend not listing the namespaces in 30 s | `rollout.namespace_unseen` (frontend, what it lists) | 1 | Every role up; re-run |
 
-Human output: the plan (as `plan`), the confirmation, then one line per step as in `apply`, then:
+Human output: the plan (as `plan`), the confirmation, then one line per step as in `apply`, with the
+steps running now on the live line (stderr, on a TTY: ` 0:40    vps-01, vps-02  stage  running 40s`), then:
 
 ```
 ✓ bootstrap <apply-id> done in <m>m<s>s · <n> roles on <k> nodes · 512 of 512 shards owned

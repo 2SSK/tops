@@ -169,7 +169,7 @@ Global flags:
 | Marks: UTF-8 symbols when `LC_ALL`, else `LC_CTYPE`, else `LANG` names UTF-8; otherwise 4-letter words (`ok`, `WARN`, `FAIL`, `-`)          | done (`term.UnicodeLocale`) |
 | ANSI 16-colour palette only (green 2, yellow 3, red 1, grey 8), so terminal themes decide the shade                                         | done                        |
 | Width: tables fit `$COLUMNS` or the terminal width; long cells are cut with `…`; never wrapped mid-row; no width limit when not a TTY       | T2.4                        |
-| Live line: only on a TTY stderr, one line rewritten with `\r`, cleared before any other output; absent in pipes and `--json`                | T3.8                        |
+| Live line: only on a TTY stderr that can erase a line (`TERM` not `dumb`): the steps running now, one line rewritten with `\r`, cut to the terminal's width, cleared before any other output; absent in pipes, `--json` and `--debug` | done (`term.Live`; bootstrap) |
 | Prompts: only when stdin and stderr are TTYs; otherwise mutating commands need `-y` (`refused.no_tty`)                                      | T3.8                        |
 | Ctrl-C at a prompt or during a run: the current op finishes or is abandoned, the lock is released, exit 130                                 | done (signals); lock T3.4   |
 | A reader that goes away (`tops … \| head`): SIGPIPE is ignored; once a run has started it goes on; its run log is the record                | T3.8                        |

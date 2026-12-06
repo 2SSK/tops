@@ -236,6 +236,40 @@ func TestBootstrapSteps(t *testing.T) {
 	}
 }
 
+// TestBootstrapBegan: each step that runs is told as it begins, with where, what and when,
+// before it is reported as ended; a start that is skipped is only reported. Began and
+// Report are called one at a time: the race detector sees events kept without a lock.
+func TestBootstrapBegan(t *testing.T) {
+	nodes := labNodes()
+	nodes[0].Facts.Units = map[string]wire.UnitState{"temporal@frontend.service": {Active: "active"}}
+	running := map[string]time.Time{}
+	var events int
+	b := bootstrapOn(newCluster("vps-01", "vps-02", "vps-03"), nodes, func(s Step) {
+		events++
+		began, ok := running[key(s)]
+		if ok == (s.Result == "skipped") || ok && !began.Equal(s.StartedAt) {
+			t.Errorf("%+v ended; it began: %v at %v", s, ok, began)
+		}
+		delete(running, key(s))
+	})
+	b.Began = func(s Step) {
+		events++
+		if s.Result != "" || s.DurationMs != 0 || s.StartedAt.IsZero() {
+			t.Errorf("began %+v, want where, what and when only", s)
+		}
+		running[key(s)] = s.StartedAt
+	}
+	if _, err := b.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if events != 31+30 || len(running) != 0 {
+		t.Errorf("%d events, %d still running; want 31 ends, 30 begins, none", events, len(running))
+	}
+}
+
+// key is where and what s is.
+func key(s Step) string { return s.Node + "/" + s.Role + "/" + s.Action }
+
 // TestBootstrapRecords: each node's record says what it got and started, from the run's
 // template.
 func TestBootstrapRecords(t *testing.T) {
