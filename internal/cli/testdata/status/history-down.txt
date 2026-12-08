@@ -1,0 +1,20 @@
+lab (tops-e2e)  Temporal 1.31.3 · 3 nodes · 512 shards · postgres12    15:30:12 UTC
+
+  node    role      unit      version  ring  shards
+✓ vps-01  frontend  active    1.31.3   3/3   -       SERVING
+✓ vps-01  history   active    1.31.3   1/2   463
+✓ vps-01  matching  active    1.31.3   3/3   -
+✓ vps-01  worker    active    1.31.3   2/2   -
+✓ vps-02  frontend  active    1.31.3   3/3   -       SERVING
+✗ vps-02  history   inactive  1.31.3   1/2   -
+✓ vps-02  matching  active    1.31.3   3/3   -
+✓ vps-02  worker    active    1.31.3   2/2   -
+✓ vps-03  frontend  active    1.31.3   3/3   -       SERVING
+✓ vps-03  matching  active    1.31.3   3/3   -
+
+cluster
+✗ shards    463 of 512 owned · created with 512
+✗ rings     frontend 3/3 · history 1/2 · matching 3/3 · worker 2/2 · no unknown members
+✓ database  10.80.0.20:5432 via vps-01
+
+unhealthy: history on vps-02 is inactive (and 1 more). next: journalctl -u temporal@history on vps-02

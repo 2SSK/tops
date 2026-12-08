@@ -1,0 +1,20 @@
+lab (tops-e2e)  Temporal - · 3 nodes · 512 shards · postgres    15:30:12 UTC
+
+  node    role      unit    version  ring  shards
+✗ vps-01  frontend  active  1.31.3   -     -
+✗ vps-01  history   active  1.31.3   -     -
+✗ vps-01  matching  active  1.31.3   -     -
+✗ vps-01  worker    active  1.31.3   -     -
+✗ vps-02  frontend  active  1.31.3   -     -
+✗ vps-02  history   active  1.31.3   -     -
+✗ vps-02  matching  active  1.31.3   -     -
+✗ vps-02  worker    active  1.31.3   -     -
+✗ vps-03  frontend  active  1.31.3   -     -
+✗ vps-03  matching  active  1.31.3   -     -
+
+cluster
+✗ shards    -
+✗ rings     -
+✗ database  10.80.0.20:5432 via vps-01: connection refused
+
+unhealthy: no frontend is serving: the rings and shards cannot be read (and 1 more). next: journalctl -u temporal@frontend on the frontend nodes

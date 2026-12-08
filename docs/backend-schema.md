@@ -845,6 +845,7 @@ one document on stdout per run, also on failure. Fields are only added within a 
 ```json
 {
   "kind": "Status", "topsVersion": "0.3.0", "env": "lab", "cluster": "tops-e2e", "healthy": true,
+  "problems": [],
   "temporal": {
     "clusterName": "tops-e2e", "clusterId": "6b0e…", "serverVersion": "1.31.3",
     "persistenceStore": "postgres12", "visibilityStore": "postgres12",
@@ -857,7 +858,7 @@ one document on stdout per run, also on failure. Fields are only added within a 
     },
     "unknownMembers": []
   },
-  "datastore": {"kind": "postgres", "reachable": true, "via": "vps-01",
+  "datastore": {"kind": "postgres", "host": "10.80.0.20:5432", "reachable": true, "via": "vps-01",
                 "schemas": {"temporal": "1.19", "temporal_visibility": "1.14"}},
   "nodes": [
     {"name": "vps-01", "address": "10.80.0.11", "reachable": true, "clockSynced": true,
@@ -870,6 +871,18 @@ one document on stdout per run, also on failure. Fields are only added within a 
   ]
 }
 ```
+
+- `healthy` is `problems` empty. Each problem is `{what, next}`: a failed check and the command that looks into it,
+  in the page's order (roles node by node, then unknown members, shards, the store); the first is the page's last
+  line.
+- `temporal` is the cluster as the first serving frontend sees it; `null` when no frontend serves. A role's
+  `inRing` is true when every serving frontend's view has it; `serving` is on frontends only, `shards` on history
+  hosts in the ring.
+- A role's `version` is the release of the binary its process runs, or the node's `current` when root cannot see
+  the process (a container without `CAP_SYS_PTRACE`) or it is not running; `""` when neither is known.
+- `unit` is systemd's ActiveState, `missing` when systemd has no such unit.
+- Not yet: `datastore.schemas` (T3.9 9b), a node's `reachable` (9b: today an unreachable node fails status as a
+  connect error), a role's `memory` (T5.1, from cgroup reads).
 
 Drill assertion: `tops -e lab status --json | jq -e '.temporal.shards.owned == 512 and (.temporal.rings.history.members | length) == 2'`.
 

@@ -394,6 +394,12 @@ cluster
 healthy
 ```
 
+`ring` is the role's ring as the first serving frontend sees it, members of expected; `-` when no frontend
+serves. A row is `✓` when its unit is active, a frontend serves, and every view has it in its ring. Unhealthy
+ends with the first problem and its next command: `unhealthy: history on vps-02 is inactive (and 1 more). next:
+journalctl -u temporal@history on vps-02`. Done in T3.9 without the `memory` column (T5.1) and the schema
+versions (9b).
+
 ### `tops plan`
 
 ```
