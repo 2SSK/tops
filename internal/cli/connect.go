@@ -15,7 +15,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// connected is every node of an environment, connected with its helper in place.
+// connected is every node of an environment, connected with its helper in place; with
+// connectEach, nil where a node could not be reached.
 type connected struct {
 	dialer *remote.Dialer
 	nodes  []*remote.Node // in spec order
@@ -24,7 +25,9 @@ type connected struct {
 // Close closes every node's connection, then the dialer's agent connection.
 func (c *connected) Close() {
 	for _, n := range c.nodes {
-		_ = n.Close()
+		if n != nil {
+			_ = n.Close()
+		}
 	}
 	_ = c.dialer.Close()
 }
@@ -37,9 +40,42 @@ func connect(cmd *cobra.Command, opts *Options, env *fleet.Env) (*connected, err
 
 // connectAs is connect as the run req starts: ever op on every node carries its ids.
 func connectAs(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request) (*connected, error) {
-	ctx := cmd.Context()
+	d, err := newDialer(cmd, opts, env)
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := d.ConnectAll(cmd.Context(), targets(env), req)
+	if err != nil {
+		_ = d.Close()
+		return nil, err
+	}
+	return &connected{dialer: d, nodes: nodes}, nil
+}
+
+// connectEach reaches every node of env it can, as a new run: a node that cannot be reached
+// is nil in the result, and its error at its index in errs. Close the result when done.
+func connectEach(cmd *cobra.Command, opts *Options, env *fleet.Env) (c *connected, errs []error, err error) {
+	d, err := newDialer(cmd, opts, env)
+	if err != nil {
+		return nil, nil, err
+	}
+	nodes, errs := d.ConnectEach(cmd.Context(), targets(env), newRequest(opts, time.Now()))
+	return &connected{dialer: d, nodes: nodes}, errs, nil
+}
+
+// targets is env's nodes as the dialer reaches them,  in spec order.
+func targets(env *fleet.Env) []remote.Target {
+	targets := make([]remote.Target, len(env.Cluster.Nodes))
+	for i, n := range env.Cluster.Nodes {
+		targets[i] = remote.Target{Name: n.Name, Address: n.Address}
+	}
+	return targets
+}
+
+// newDialer is the dialer of env's ssh settings (TRD "Connect"). Close it when done
+func newDialer(cmd *cobra.Command, opts *Options, env *fleet.Env) (*remote.Dialer, error) {
 	s := env.Cluster.SSH
-	d, err := remote.NewDialer(ctx, remote.Config{
+	return remote.NewDialer(cmd.Context(), remote.Config{
 		User:       s.User,
 		Port:       s.Port,
 		Key:        s.Key,
@@ -50,19 +86,6 @@ func connectAs(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Reque
 		Cache:      cacheDir(opts),
 		Log:        debugLog(cmd.ErrOrStderr(), opts),
 	})
-	if err != nil {
-		return nil, err
-	}
-	targets := make([]remote.Target, len(env.Cluster.Nodes))
-	for i, n := range env.Cluster.Nodes {
-		targets[i] = remote.Target{Name: n.Name, Address: n.Address}
-	}
-	nodes, err := d.ConnectAll(ctx, targets, req)
-	if err != nil {
-		_ = d.Close()
-		return nil, err
-	}
-	return &connected{dialer: d, nodes: nodes}, nil
 }
 
 // cacheDir is where downloaded helpers live: ${XDG_CACHE_HOME:-~/.cache}/tops on every OS

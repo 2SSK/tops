@@ -60,17 +60,20 @@ type Ring struct {
 
 // Store is the datastore as the caller reached it.
 type Store struct {
-	Kind      string `json:"kind"`
-	Host      string `json:"host"` // host:port
-	Reachable bool   `json:"reachable"`
-	Via       string `json:"via"`             // the node whose tunnel reached it
-	Error     string `json:"error,omitempty"` // why it is not reachable
+	Kind      string            `json:"kind"`
+	Host      string            `json:"host"` // host:port
+	Reachable bool              `json:"reachable"`
+	Via       string            `json:"via"`             // the node whose tunnel reached it, or would have
+	Schemas   map[string]string `json:"schemas"`         // each database's schema version, those versioned
+	Error     string            `json:"error,omitempty"` // why it is not reachable
 }
 
 // Node is one node of the spec and its roles.
 type Node struct {
 	Name        string `json:"name"`
 	Address     string `json:"address"`
+	Reachable   bool   `json:"reachable"`
+	Error       string `json:"error,omitempty"` // why it is not reachable
 	ClockSynced bool   `json:"clockSynced"`
 	Roles       []Role `json:"roles"`
 }
@@ -79,7 +82,7 @@ type Node struct {
 // sees it.
 type Role struct {
 	Role    string `json:"role"`
-	Unit    string `json:"unit"`              // systemd ActiveState; "missing" when systemd has no such unit
+	Unit    string `json:"unit"`              // systemd ActiveState; "missing" when systemd has no such unit, "unreachable" with then node.
 	Version string `json:"version"`           // "" when unknown
 	Serving *bool  `json:"serving,omitempty"` // frontends only
 	InRing  bool   `json:"inRing"`            // in its ring in every view; false without one
@@ -93,10 +96,11 @@ func (r Role) Fine() bool {
 }
 
 // Reached is a node of the spec as the workstation reached it: what it said on connecting,
-// and its facts.
+// and its facts; or, when Error is set, why it could not connect or read them.
 type Reached struct {
 	Hello wire.Hello
 	Facts wire.Facts
+	Error string
 }
 
 // Read reads the cluster c describes: nodes, in spec order, as reached; Temporal through
@@ -140,11 +144,21 @@ func readViews(ctx context.Context, c *spec.Cluster, through gate.Cluster) ([]cl
 // node is n's roles: each unit as systemd has it, the release it runs, and whether every
 // view has it in its ring.
 func node(n spec.Node, r Reached, views []cluster.View, serving map[string]bool) Node {
-	out := Node{Name: n.Name, Address: n.Address, ClockSynced: r.Hello.ClockSynced, Roles: make([]Role, len(n.Roles))}
+	out := Node{
+		Name:        n.Name,
+		Address:     n.Address,
+		Reachable:   r.Error == "",
+		Error:       r.Error,
+		ClockSynced: r.Hello.ClockSynced,
+		Roles:       make([]Role, len(n.Roles)),
+	}
 	for i, role := range n.Roles {
 		unit, ok := r.Facts.Units["temporal@"+role+".service"]
 		state := "missing"
-		if ok {
+		switch {
+		case !out.Reachable:
+			state = "unreachable"
+		case ok:
 			state = unit.Active
 		}
 		out.Roles[i] = Role{Role: role, Unit: state, Version: version(unit.Exe, r.Facts.Current), InRing: inRing(views, role, member(n, role))}
@@ -224,10 +238,14 @@ func (s *Status) ownedShards(ctx context.Context, c *spec.Cluster, through gate.
 	}
 }
 
-// judge lists what is wrong: per node, each role that is not active, serving and in its ring;
-// then the cluster's shards and members; then the store.
+// judge lists what is wrong: per node, that it cannot be reached, or each role that is not
+// active, serving and in its ring; then the cluster's shards and members; then the store.
 func (s *Status) judge(c *spec.Cluster, views []cluster.View) {
 	for _, n := range s.Nodes {
+		if !n.Reachable {
+			s.add(n.Name+" is unreachable: "+n.Error, "check that "+n.Name+" ("+n.Address+") is up and its SSH port open")
+			continue
+		}
 		for _, r := range n.Roles {
 			s.role(n.Name, r, len(views) > 0)
 		}

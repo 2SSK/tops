@@ -4,18 +4,20 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/2SSK/tops/internal/datastore/postgres"
 	"github.com/2SSK/tops/internal/fleet"
+	"github.com/2SSK/tops/internal/remote"
 	"github.com/2SSK/tops/internal/spec"
 	"github.com/2SSK/tops/internal/status"
 	"github.com/2SSK/tops/internal/term"
 	"github.com/2SSK/tops/internal/wire"
 	"github.com/spf13/cobra"
-	"golang.org/x/sync/errgroup"
 )
 
 // readLimit bounds status's reads of Temporal and the store: a tunnel that hangs make a
@@ -60,52 +62,82 @@ func newStatusCommand(opts *Options) *cobra.Command {
 	}
 }
 
-// readStatus connects to every node and reads the cluster (app-flow "status"): no lock, it
-// changes nothing.
+// readStatus reaches every node it can and reads the cluster (app-flow "status"): no lock, it
+// changes nothing, and a node that cannot be reached is a row of the page, not an error.
 func readStatus(cmd *cobra.Command, opts *Options, env *fleet.Env) (*statusDocument, error) {
 	secrets, _, err := checkedSpec(cmd.Context(), env)
 	if err != nil {
 		return nil, err
 	}
-	c, err := connect(cmd, opts, env)
+	c, errs, err := connectEach(cmd, opts, env)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
 	ctx, cancel := context.WithTimeout(cmd.Context(), readLimit)
 	defer cancel()
-	nodes, err := reachNodes(ctx, c)
-	if err != nil {
-		return nil, err
-	}
+	nodes := reachNodes(ctx, c, errs)
 	reader := frontendReader(env, c)
 	defer func() { _ = reader.Close() }()
 	s := status.Read(ctx, env.Cluster, nodes, reader, readStore(ctx, env, secrets, c))
-	return &statusDocument{Kind: "Status", TopsVersion: Version, Env: env.Name, Cluster: env.Cluster.Cluster, Status: s}, nil
+	return &statusDocument{
+		Kind:        "Status",
+		TopsVersion: Version,
+		Env:         env.Name,
+		Cluster:     env.Cluster.Cluster,
+		Status:      s,
+	}, nil
 }
 
-// reachNodes is each node's hello and facts, read in parallel.
-func reachNodes(ctx context.Context, c *connected) ([]status.Reached, error) {
+// reachNodes is each node's hello and facts, read in parallel, or why it could not be
+// connected to, errs[i], or its facts not read.
+func reachNodes(ctx context.Context, c *connected, errs []error) []status.Reached {
 	nodes := make([]status.Reached, len(c.nodes))
-	g, ctx := errgroup.WithContext(ctx)
-	g.SetLimit(8)
+	var wg sync.WaitGroup
 	for i, n := range c.nodes {
-		g.Go(func() error {
-			f, err := n.Facts(ctx, wire.FactsArgs{Want: map[string]string{}, Dirs: []string{}})
-			nodes[i] = status.Reached{Hello: n.Hello, Facts: f}
-			return err
+		if n == nil {
+			nodes[i].Error = errs[i].Error()
+			continue
+		}
+		wg.Go(func() {
+			f, err := n.Facts(ctx, wire.FactsArgs{
+				Want: map[string]string{},
+				Dirs: []string{},
+			})
+			nodes[i] = status.Reached{
+				Hello: n.Hello,
+				Facts: f,
+			}
+			if err != nil {
+				nodes[i].Error = err.Error()
+			}
 		})
 	}
-	return nodes, g.Wait()
+	wg.Wait()
+	return nodes
 }
 
-// readStore is the store as the first node reaches it.
+// readStore is the store, and the schema version of each database, as the first node that
+// was reached reaches it.
 func readStore(ctx context.Context, env *fleet.Env, secrets fleet.Secrets, c *connected) status.Store {
 	pg := env.Cluster.Persistence.Postgres
-	s := status.Store{Kind: "postgres", Host: pg.Host + ":" + strconv.Itoa(pg.Port), Via: env.Cluster.Nodes[0].Name, Reachable: true}
-	if _, err := postgres.Read(ctx, storeConfig(env, secrets, c)); err != nil {
-		s.Reachable, s.Error = false, err.Error()
+	s := status.Store{
+		Kind:    "postgres",
+		Host:    pg.Host + ":" + strconv.Itoa(pg.Port),
+		Schemas: map[string]string{},
 	}
+	i := slices.IndexFunc(c.nodes, func(n *remote.Node) bool { return n != nil })
+	if i < 0 {
+		s.Error = "no node is reachable to reach it through"
+		return s
+	}
+	s.Via = env.Cluster.Nodes[i].Name
+	schemas, err := postgres.Schemas(ctx, storeConfig(env, secrets, c.nodes[i]))
+	if err != nil {
+		s.Error = err.Error()
+		return s
+	}
+	s.Reachable, s.Schemas = true, schemas
 	return s
 }
 
@@ -183,9 +215,14 @@ func clusterChecks(d *statusDocument, st term.Style) string {
 		sh := t.Shards
 		rows = append(rows, check(sh.Owned == sh.Spec && sh.Live == sh.Spec, "shards", fmt.Sprintf("%d of %d owned · created with %d", sh.Owned, sh.Spec, sh.Live)), ringCheck(t, check))
 	}
-	db := d.Datastore.Host + " via " + d.Datastore.Via
+	db := d.Datastore.Host + " via " + dash(d.Datastore.Via)
 	if !d.Datastore.Reachable {
 		db += ": " + d.Datastore.Error
+	}
+	for _, name := range []string{postgres.Persistence, postgres.Visibility} {
+		if v, ok := d.Datastore.Schemas[name]; ok {
+			db += " \u00b7 " + name + " " + v
+		}
 	}
 	rows = append(rows, check(d.Datastore.Reachable, "database", db))
 	return markTable(rows)

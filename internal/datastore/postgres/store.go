@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Persistence and Visisbility are the datbases Temporal runs on, as server.yaml names them.
@@ -83,4 +85,57 @@ func clusters(ctx context.Context, c Config) ([]string, error) {
 		return nil, fmt.Errorf("read cluster_metadata_info on %s: %w", c.Host, err)
 	}
 	return names, nil
+}
+
+const (
+	noDatabase   = "3D000" // invalid_catalog_name: the database does not exist
+	versionTable = `SELECT to_regclass('schema_version') IS NOT NULL`
+	versionQuery = `SELECT curr_version FROM schema_version WHERE version_partition = 0 AND db_name = $1`
+)
+
+// Schemas is the schema version of each of Temporal's databases that has one, as
+// temporal-sql-tool recorded it in the database's schema_version. A database that does not
+// exist, or is not versioned yet, has none.
+func Schemas(ctx context.Context, c Config) (map[string]string, error) {
+	versions := map[string]string{}
+	for _, db := range []string{Persistence, Visibility} {
+		c.Database = db
+		v, err := schemaVersion(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		if v != "" {
+			versions[db] = v
+		}
+	}
+	return versions, nil
+}
+
+// schemaVersion is c.Database's schema version, "" when it has none.
+func schemaVersion(ctx context.Context, c Config) (string, error) {
+	conn, err := open(ctx, c)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == noDatabase {
+		return "", nil // no such database
+	}
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	var exists bool
+	if err := conn.QueryRow(ctx, versionTable).Scan(&exists); err != nil {
+		return "", fmt.Errorf("look for schema_version in %s on %s: %w", c.Database, c.Host, err)
+	}
+	if !exists {
+		return "", nil
+	}
+	var v string
+	err = conn.QueryRow(ctx, versionQuery, c.Database).Scan(&v)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read schema_version of %s on %s: %w", c.Database, c.Host, err)
+	}
+	return v, nil
 }

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,29 @@ func TestStatusRoleDown(t *testing.T) {
 		t.Errorf("exit %d, want 5 naming history on vps-02:\n%s%s", r.exit, r.stdout, r.stderr)
 	}
 	waitHealthy(t, root)
+}
+
+// TestStatusNodeDown is "Status exits 5 with a node down": with vps-02's container stopped,
+// status still reads the rest, names vps-02 unreachable first and exits 5; once it runs
+// again, its roles start with it and status is healthy again.
+func TestStatusNodeDown(t *testing.T) {
+	needCluster(t)
+	root := fleetRoot(t)
+	container(t, "stop", "vps-02")
+	r := tops(t, root, "-e", "lab", "status")
+	container(t, "start", "vps-02")
+	if r.exit != 5 || !strings.Contains(r.stdout, "unhealthy: vps-02 is unreachable") || !strings.Contains(r.stdout, "✓ vps-01  history") {
+		t.Errorf("exit %d, want 5 naming vps-02 and vps-01's history fine:\n%s%s", r.exit, r.stdout, r.stderr)
+	}
+	waitHealthy(t, root)
+}
+
+// container stops or starts one of the lab's containers.
+func container(t *testing.T, args ...string) {
+	t.Helper()
+	if out, err := exec.CommandContext(t.Context(), "docker", args...).CombinedOutput(); err != nil { //nolint:gosec // fixed lab commands
+		t.Fatalf("docker %s: %v: %s", strings.Join(args, " "), err, out)
+	}
 }
 
 // waitHealthy waits, up to two minutes, until status is healthy: history takes its shards back.

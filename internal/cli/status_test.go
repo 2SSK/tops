@@ -37,11 +37,12 @@ func labStatus() status.Status {
 			},
 			UnknownMembers: []string{},
 		},
-		Datastore: status.Store{Kind: "postgres", Host: "10.80.0.20:5432", Reachable: true, Via: "vps-01"},
+		Datastore: status.Store{Kind: "postgres", Host: "10.80.0.20:5432", Reachable: true, Via: "vps-01",
+			Schemas: map[string]string{"temporal": "1.19", "temporal_visibility": "1.14"}},
 		Nodes: []status.Node{
-			{Name: "vps-01", Address: "10.80.0.11", ClockSynced: true, Roles: full(&own1)},
-			{Name: "vps-02", Address: "10.80.0.12", ClockSynced: true, Roles: full(&own2)},
-			{Name: "vps-03", Address: "10.80.0.13", ClockSynced: true, Roles: []status.Role{
+			{Name: "vps-01", Address: "10.80.0.11", Reachable: true, ClockSynced: true, Roles: full(&own1)},
+			{Name: "vps-02", Address: "10.80.0.12", Reachable: true, ClockSynced: true, Roles: full(&own2)},
+			{Name: "vps-03", Address: "10.80.0.13", Reachable: true, ClockSynced: true, Roles: []status.Role{
 				{Role: "frontend", Unit: "active", Version: "1.31.3", Serving: &yes, InRing: true},
 				{Role: "matching", Unit: "active", Version: "1.31.3", InRing: true},
 			}},
@@ -53,8 +54,8 @@ func statusDoc(s status.Status) *statusDocument {
 	return &statusDocument{Kind: "Status", TopsVersion: "0.3.0", Env: "lab", Cluster: "tops-e2e", Status: s}
 }
 
-// TestStatusPage: healthy; history down on vps-02 while vps-01 took its shards over; and no
-// frontend serving, where only the units are known.
+// TestStatusPage: healthy; history down on vps-02 while vps-01 took its shards over; vps-02
+// unreachable; and no frontend serving, where only the units are known.
 func TestStatusPage(t *testing.T) {
 	down := labStatus()
 	down.Healthy = false
@@ -85,14 +86,14 @@ func TestStatusPage(t *testing.T) {
 			}
 		}
 	}
-	dark.Datastore = status.Store{Kind: "postgres", Host: "10.80.0.20:5432", Via: "vps-01", Error: "connection refused"}
+	dark.Datastore = status.Store{Kind: "postgres", Host: "10.80.0.20:5432", Via: "vps-01", Schemas: map[string]string{}, Error: "connection refused"}
 	dark.Problems = []status.Problem{
 		{What: "no frontend is serving: the rings and shards cannot be read", Next: "journalctl -u temporal@frontend on the frontend nodes"},
 		{What: "the store on 10.80.0.20:5432 cannot be read: connection refused", Next: "check that 10.80.0.20:5432 accepts connections from vps-01"},
 	}
 
 	env := labEnv(t)
-	for name, s := range map[string]status.Status{"healthy.txt": labStatus(), "history-down.txt": down, "no-frontend.txt": dark} {
+	for name, s := range map[string]status.Status{"healthy.txt": labStatus(), "history-down.txt": down, "no-frontend.txt": dark, "node-down.txt": nodeDown()} {
 		checkGolden(t, "testdata/status", name, statusPage(env, statusDoc(s), term.Style{Unicode: true}, statusAt))
 	}
 }
@@ -136,4 +137,27 @@ func TestStatusJSON(t *testing.T) {
 	if doc.Kind != "Status" || doc.Env != "lab" || !doc.Healthy || doc.Temporal.Shards.Owned != 512 || len(doc.Temporal.Rings["history"].Members) != 2 {
 		t.Errorf("document %+v", doc)
 	}
+}
+
+// nodeDown is the lab with vps-02 stopped: unreachable, out of every ring, vps-01 owning all
+// the shards.
+func nodeDown() status.Status {
+	s := labStatus()
+	s.Healthy = false
+	s.Nodes[1] = status.Node{Name: "vps-02", Address: "10.80.0.12", Error: "dial tcp 10.80.0.12:22: connect: no route to host", Roles: []status.Role{
+		{Role: "frontend", Unit: "unreachable"}, {Role: "history", Unit: "unreachable"},
+		{Role: "matching", Unit: "unreachable"}, {Role: "worker", Unit: "unreachable"},
+	}}
+	*s.Nodes[0].Roles[1].Shards = 512
+	t := *s.Temporal
+	t.Shards.Owned = 512
+	t.Rings = map[string]status.Ring{
+		"frontend": {Expected: 3, Members: []string{"10.80.0.11:7233", "10.80.0.13:7233"}},
+		"history":  {Expected: 2, Members: []string{"10.80.0.11:7234"}},
+		"matching": {Expected: 3, Members: []string{"10.80.0.11:7235", "10.80.0.13:7235"}},
+		"worker":   {Expected: 2, Members: []string{"10.80.0.11:7239"}},
+	}
+	s.Temporal = &t
+	s.Problems = []status.Problem{{What: "vps-02 is unreachable: dial tcp 10.80.0.12:22: connect: no route to host", Next: "check that vps-02 (10.80.0.12) is up and its SSH port open"}}
+	return s
 }

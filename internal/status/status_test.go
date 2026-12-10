@@ -179,3 +179,31 @@ func TestReadCreatedWith(t *testing.T) {
 		t.Errorf("problems %+v, want %+v", s.Problems, want)
 	}
 }
+
+// TestReadUnreachable: a node that cannot be reached is one problem, its roles unreachable
+// and not judged one by one; the rest of the cluster is read as it is without it.
+func TestReadUnreachable(t *testing.T) {
+	nodes := reached()
+	nodes[1] = Reached{Error: "dial tcp 10.80.0.12:22: connect: no route to host"}
+	f := healthy()
+	f.serving["vps-02"] = false
+	f.rings = map[string][]string{
+		"frontend": {"10.80.0.11:7233", "10.80.0.13:7233"},
+		"history":  {"10.80.0.11:7234"},
+		"matching": {"10.80.0.11:7235", "10.80.0.13:7235"},
+		"worker":   {"10.80.0.11:7239"},
+	}
+	f.shards = map[string]int{"10.80.0.11:7234": 512}
+	s := Read(t.Context(), lab(), nodes, f, store)
+	want := []Problem{{"vps-02 is unreachable: dial tcp 10.80.0.12:22: connect: no route to host", "check that vps-02 (10.80.0.12) is up and its SSH port open"}}
+	if s.Healthy || !reflect.DeepEqual(s.Problems, want) {
+		t.Errorf("healthy %v, problems %+v; want %+v", s.Healthy, s.Problems, want)
+	}
+	n := s.Nodes[1]
+	if n.Reachable || n.Error == "" || n.Roles[1].Unit != "unreachable" || n.Roles[1].Version != "" || n.Roles[1].Fine() {
+		t.Errorf("vps-02 = %+v", n)
+	}
+	if !s.Nodes[0].Reachable || s.Temporal.Shards.Owned != 512 {
+		t.Errorf("vps-01 reachable %v, owned %d", s.Nodes[0].Reachable, s.Temporal.Shards.Owned)
+	}
+}

@@ -183,3 +183,42 @@ func TestHelperStore(t *testing.T) {
 	other.User, other.Password = "other", secret.New("other")
 	read(t, other, "another role", Store{Host: "vps-pg", User: "other", Owners: both})
 }
+
+// versionTableDDL is schema_version as temporal-sql-tool creates it in each database it versions.
+const versionTableDDL = `CREATE TABLE schema_version (
+	version_partition INT NOT NULL,
+	db_name VARCHAR(255) NOT NULL,
+	creation_time TIMESTAMP,
+	curr_version VARCHAR(64),
+	min_compatible_version VARCHAR(64),
+	PRIMARY KEY (version_partition, db_name))`
+
+// TestHelperSchemas: a database not created or not versioned yet has no version; once
+// temporal-sql-tool versioned both, each has its own.
+func TestHelperSchemas(t *testing.T) {
+	c := startPostgres(t, "postgres:17.11")
+	limits(t, c) // wait until it is up
+
+	// The image creates "temporal"; temporal_visibility does not exist yet.
+	schemas(t, c, "fresh", map[string]string{})
+
+	run(t, c, Persistence, versionTableDDL, "INSERT INTO schema_version VALUES (0, 'temporal', now(), '1.19', '1.0')")
+	run(t, c, "postgres", "CREATE DATABASE temporal_visibility")
+	run(t, c, Visibility, versionTableDDL)
+	schemas(t, c, "visibility not versioned yet", map[string]string{Persistence: "1.19"})
+
+	run(t, c, Visibility, "INSERT INTO schema_version VALUES (0, 'temporal_visibility', now(), '1.14', '0.1')")
+	schemas(t, c, "both", map[string]string{Persistence: "1.19", Visibility: "1.14"})
+}
+
+// schemas checks the schema versions as c reads them against want.
+func schemas(t *testing.T, c Config, step string, want map[string]string) {
+	t.Helper()
+	got, err := Schemas(t.Context(), c)
+	if err != nil {
+		t.Fatalf("%s: %v", step, err)
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("%s: %v, want %v", step, got, want)
+	}
+}

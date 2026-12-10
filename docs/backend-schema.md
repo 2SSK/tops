@@ -880,9 +880,11 @@ one document on stdout per run, also on failure. Fields are only added within a 
   hosts in the ring.
 - A role's `version` is the release of the binary its process runs, or the node's `current` when root cannot see
   the process (a container without `CAP_SYS_PTRACE`) or it is not running; `""` when neither is known.
-- `unit` is systemd's ActiveState, `missing` when systemd has no such unit.
-- Not yet: `datastore.schemas` (T3.9 9b), a node's `reachable` (9b: today an unreachable node fails status as a
-  connect error), a role's `memory` (T5.1, from cgroup reads).
+- `unit` is systemd's ActiveState, `missing` when systemd has no such unit, `unreachable` on a node tops could not
+  connect to or read; such a node has `reachable: false` and its `error`, and is one problem, not one per role.
+- `datastore.schemas` is each database's `schema_version.curr_version`, read through the first reachable node;
+  a database not created or not versioned yet is absent.
+- Not yet: a role's `memory` (T5.1, from cgroup reads).
 
 Drill assertion: `tops -e lab status --json | jq -e '.temporal.shards.owned == 512 and (.temporal.rings.history.members | length) == 2'`.
 

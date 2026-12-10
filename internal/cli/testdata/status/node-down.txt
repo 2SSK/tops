@@ -1,0 +1,20 @@
+lab (tops-e2e)  Temporal 1.31.3 · 3 nodes · 512 shards · postgres12    15:30:12 UTC
+
+  node    role      unit         version  ring  shards
+✓ vps-01  frontend  active       1.31.3   2/3   -       SERVING
+✓ vps-01  history   active       1.31.3   1/2   512
+✓ vps-01  matching  active       1.31.3   2/3   -
+✓ vps-01  worker    active       1.31.3   1/2   -
+✗ vps-02  frontend  unreachable  -        2/3   -
+✗ vps-02  history   unreachable  -        1/2   -
+✗ vps-02  matching  unreachable  -        2/3   -
+✗ vps-02  worker    unreachable  -        1/2   -
+✓ vps-03  frontend  active       1.31.3   2/3   -       SERVING
+✓ vps-03  matching  active       1.31.3   2/3   -
+
+cluster
+✓ shards    512 of 512 owned · created with 512
+✗ rings     frontend 2/3 · history 1/2 · matching 2/3 · worker 1/2 · no unknown members
+✓ database  10.80.0.20:5432 via vps-01 · temporal 1.19 · temporal_visibility 1.14
+
+unhealthy: vps-02 is unreachable: dial tcp 10.80.0.12:22: connect: no route to host. next: check that vps-02 (10.80.0.12) is up and its SSH port open

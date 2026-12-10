@@ -157,10 +157,10 @@ type Target struct {
 // connection and upload at once (TRD "Parallelism").
 const connectLimit = 8
 
-// ConnectAll connects to every target in parallel. When any fails it closes the ones that
-// connected and returns the first failure in targets' order, so the same broken fleet always
-// names the same node. The nodes come back in targets' order.
-func (d *Dialer) ConnectAll(ctx context.Context, targets []Target, req wire.Request) ([]*Node, error) {
+// ConnectEach connects to every target in parallel, each on its own: a node that fails
+// leaves nil in nodes and its error in errs, at its index, and does not stop the rest. The
+// nodes come back in target's order.
+func (d *Dialer) ConnectEach(ctx context.Context, targets []Target, req wire.Request) ([]*Node, []error) {
 	nodes := make([]*Node, len(targets))
 	errs := make([]error, len(targets))
 	var g errgroup.Group
@@ -168,10 +168,18 @@ func (d *Dialer) ConnectAll(ctx context.Context, targets []Target, req wire.Requ
 	for i, t := range targets {
 		g.Go(func() error {
 			nodes[i], errs[i] = d.Connect(ctx, t.Name, t.Address, req)
-			return nil // every node gets its own answer; one failure does not cancel the rest
+			return nil
 		})
 	}
 	_ = g.Wait()
+	return nodes, errs
+}
+
+// ConnectAll connects to every target, as ConnectEach. When any fails it closes the ones that
+// connected and returns the first failure in targets' order, so the same broken fleet always
+// names the same node. The nodes come back in targets's order.
+func (d *Dialer) ConnectAll(ctx context.Context, targets []Target, req wire.Request) ([]*Node, error) {
+	nodes, errs := d.ConnectEach(ctx, targets, req)
 	for _, err := range errs {
 		if err != nil {
 			for _, n := range nodes {

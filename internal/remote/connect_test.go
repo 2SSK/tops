@@ -428,6 +428,24 @@ func TestConnectAllFirstFailureInOrder(t *testing.T) {
 	}
 }
 
+// TestConnectEach: vps-02 fails and vps-03 has nothing listening; vps-01 still connects, and
+// each failure stays at its node's index.
+func TestConnectEach(t *testing.T) {
+	f := newFleet(t, "x86_64", "riscv64")
+	f.targets = append(f.targets, Target{Name: "vps-03", Address: "127.0.0.3"})
+	nodes, errs := f.d.ConnectEach(t.Context(), f.targets, wire.Request{RunID: "r-1"})
+	t.Cleanup(func() { _ = nodes[0].Close() })
+	if nodes[0] == nil || errs[0] != nil || nodes[0].Node != "vps-01" {
+		t.Errorf("vps-01: %v, %v; want connected", nodes[0], errs[0])
+	}
+	if nodes[1] != nil || nodes[2] != nil {
+		t.Errorf("vps-02, vps-03 = %v, %v; want nil", nodes[1], nodes[2])
+	}
+	if ue := userError(t, errs[1], "helper.no_binary"); !strings.Contains(ue.What, "vps-02") || errs[2] == nil {
+		t.Errorf("errs = %v", errs)
+	}
+}
+
 // TestDebugLog: with a logger, every command tops runs and every line the helper logs is a
 // record naming the node; the request itself, which will carry secrets, never is.
 func TestDebugLog(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/2SSK/tops/internal/datastore/postgres"
 	"github.com/2SSK/tops/internal/fleet"
+	"github.com/2SSK/tops/internal/remote"
 	"github.com/2SSK/tops/internal/sizing"
 	"github.com/2SSK/tops/internal/term"
 	"github.com/2SSK/tops/internal/wire"
@@ -114,14 +115,14 @@ func sizeNodes(ctx context.Context, env *fleet.Env, consts sizing.Constants, sec
 		hellos[i] = n.Hello
 	}
 	limits := func() (sizing.DBLimits, error) {
-		return postgres.Limits(ctx, storeConfig(env, secrets, c))
+		return postgres.Limits(ctx, storeConfig(env, secrets, c.nodes[0]))
 	}
 	return sizeEnv(env, consts, hellos, limits)
 }
 
 // storeConfig is how tops reaches the spec's PostgreSQL: as the spec's user, on the admin
-// database, through a tunnel from the first node, which PostgreSQL admits.
-func storeConfig(env *fleet.Env, secrets fleet.Secrets, c *connected) postgres.Config {
+// database, through a tunnel from via, a node PostgreSQL admits.
+func storeConfig(env *fleet.Env, secrets fleet.Secrets, via *remote.Node) postgres.Config {
 	pg := env.Cluster.Persistence.Postgres
 	return postgres.Config{
 		Host:     pg.Host,
@@ -130,7 +131,7 @@ func storeConfig(env *fleet.Env, secrets fleet.Secrets, c *connected) postgres.C
 		Password: secrets["TOPS_PG_PASSWORD"],
 		Database: pg.AdminDatabase,
 		TLS:      pg.TLS,
-		Dial:     c.nodes[0].DialContext,
+		Dial:     via.DialContext,
 	}
 }
 

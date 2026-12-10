@@ -131,7 +131,7 @@ func preflight(ctx context.Context, env *fleet.Env, consts sizing.Constants, sec
 	if err != nil {
 		return nil, err
 	}
-	store, err := postgres.Read(ctx, storeConfig(env, secrets, c))
+	store, err := postgres.Read(ctx, storeConfig(env, secrets, c.nodes[0]))
 	if err != nil {
 		return nil, &term.UserError{
 			Code: "unhealthy.unreachable",
@@ -211,11 +211,11 @@ func runBootstrap(ctx context.Context, env *fleet.Env, p *progress, b *rollout.B
 	return nil
 }
 
-// frontendReader reads Temporal through the tunnel of each of env's frontend nodes.
+// frontendReader reads Temporal through the tunnel of each of env's frontend nodes that is followed by // connected.
 func frontendReader(env *fleet.Env, c *connected) *cluster.Reader {
 	dial := map[string]cluster.DialFunc{}
 	for i, n := range env.Cluster.Nodes {
-		if slices.Contains(n.Roles, "frontend") {
+		if slices.Contains(n.Roles, "frontend") && c.nodes[i] != nil {
 			dial[n.Name] = c.nodes[i].DialContext
 		}
 	}

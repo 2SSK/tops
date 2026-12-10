@@ -15,6 +15,6 @@ lab (tops-e2e)  Temporal 1.31.3 · 3 nodes · 512 shards · postgres12    15:30:
 cluster
 ✓ shards    512 of 512 owned · created with 512
 ✓ rings     frontend 3/3 · history 2/2 · matching 3/3 · worker 2/2 · no unknown members
-✓ database  10.80.0.20:5432 via vps-01
+✓ database  10.80.0.20:5432 via vps-01 · temporal 1.19 · temporal_visibility 1.14
 
 healthy
