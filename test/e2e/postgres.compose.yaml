@@ -36,8 +36,15 @@ services:
     networks:
       vpslab:
         ipv4_address: 10.80.0.21
+    # A missing mirror/ fails the start instead: Docker would create it as root, and with it
+    # every missing parent, which breaks the owner of a checkout under /tmp after a reboot.
     volumes:
-      - ./mirror:/usr/share/nginx/html:ro
+      - type: bind
+        source: ./mirror
+        target: /usr/share/nginx/html
+        read_only: true
+        bind:
+          create_host_path: false
 volumes:
   data:
 networks:
