@@ -80,3 +80,23 @@ func (r *Reader) SetRetention(ctx context.Context, node, name string, retention 
 	}
 	return nil
 }
+
+// running is the visibility query of the workflows that have not closed.
+const running = `ExecutionStatus="Running"`
+
+// Running is how many workflows of namespace are running, as node's frontend counts them
+// in visibility.
+func (r *Reader) Running(ctx context.Context, node, namespace string) (int64, error) {
+	conn, err := r.conn(node)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := workflowservice.NewWorkflowServiceClient(conn).CountWorkflowExecutions(ctx, &workflowservice.CountWorkflowExecutionsRequest{
+		Namespace: namespace,
+		Query:     running,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count the running workflows of %s through %s: %w", namespace, node, err)
+	}
+	return resp.GetCount(), nil
+}

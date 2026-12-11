@@ -390,11 +390,21 @@ frontend; confirm; wait until every frontend lists them with the spec's retentio
 never touched, never deleted. Nothing to do: exit 0 without asking.
 
 ```
-  namespace  state       retention  running  managed
-+ drills     -           24h        -        spec      create
-~ default    registered  72h → 48h  12       spec      update
-· perf       registered  24h        0        unmanaged
+lab (tops-e2e)  namespaces through vps-01
+
+  namespace        state       retention  running  managed
+~ default          registered  72h → 48h  12       spec       update
++ perf             -           12h        -        spec       create
+✓ drills           registered  24h        0        spec
+· temporal-system  registered  168h       2        system
+· billing          registered  720h       0        unmanaged
+
+not as the spec says: 1 to create, 1 to update. apply with: tops -e lab ns ensure
 ```
+
+`ns list` shows `+`/`~` for what `ns ensure` would do, and changes nothing; it reads through the first frontend
+that answers and counts running workflows there (`CountWorkflowExecutions`, `ExecutionStatus="Running"`).
+Done in T3.9 (9c); `ns ensure` is 9d.
 
 `--json`: `Namespaces` (list), `Rollout` (ensure).
 

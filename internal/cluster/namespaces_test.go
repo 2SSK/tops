@@ -31,6 +31,7 @@ type namespaces struct {
 	pages     int
 	registers []*workflowservice.RegisterNamespaceRequest
 	updates   []*workflowservice.UpdateNamespaceRequest
+	counts    []*workflowservice.CountWorkflowExecutionsRequest
 	fail      error
 }
 
@@ -75,6 +76,14 @@ func (n *namespaces) UpdateNamespace(_ context.Context, req *workflowservice.Upd
 	defer n.mu.Unlock()
 	n.updates = append(n.updates, req)
 	return &workflowservice.UpdateNamespaceResponse{}, n.fail
+}
+
+// CountWorkflowExecutions answers 12 for any namespace and query.
+func (n *namespaces) CountWorkflowExecutions(_ context.Context, req *workflowservice.CountWorkflowExecutionsRequest) (*workflowservice.CountWorkflowExecutionsResponse, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.counts = append(n.counts, req)
+	return &workflowservice.CountWorkflowExecutionsResponse{Count: 12}, n.fail
 }
 
 // nsReader reads through one fake frontend on vps-01 that serves only the workflow service.
@@ -169,5 +178,23 @@ func TestNamespaceCallsFail(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "vps-09 is not a frontend node") {
 			t.Errorf("unknown node: %v", err)
 		}
+	}
+}
+
+// TestRunning: one count of the namespace's workflows whose status is Running; a failure
+// names the namespace and the frontend.
+func TestRunning(t *testing.T) {
+	n := &namespaces{}
+	r := nsReader(t, n)
+	got, err := r.Running(t.Context(), "vps-01", "default")
+	if err != nil || got != 12 {
+		t.Fatalf("Running = %d, %v; want 12", got, err)
+	}
+	if len(n.counts) != 1 || n.counts[0].GetNamespace() != "default" || n.counts[0].GetQuery() != `ExecutionStatus="Running"` {
+		t.Errorf("requests %v", n.counts)
+	}
+	n.fail = status.Error(codes.Unavailable, "down")
+	if _, err := r.Running(t.Context(), "vps-01", "drills"); err == nil || !strings.Contains(err.Error(), "running workflows of drills through vps-01") {
+		t.Errorf("err = %v", err)
 	}
 }

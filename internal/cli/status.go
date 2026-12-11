@@ -37,7 +37,7 @@ func newStatusCommand(opts *Options) *cobra.Command {
 	return &cobra.Command{
 		Use:     "status",
 		Short:   "Show every node and role, the rings, the shards and the store: healthy or not",
-		GroupID: "observe",
+		GroupID: "look",
 		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			env, err := loadEnv(cmd, opts)

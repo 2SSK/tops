@@ -251,8 +251,8 @@ func TestEnsureFails(t *testing.T) {
 // TestHours: a retention reads in hours when it is whole hours, as Go writes it otherwise.
 func TestHours(t *testing.T) {
 	for d, want := range map[time.Duration]string{72 * time.Hour: "72h", time.Hour: "1h", 90 * time.Minute: "1h30m0s"} {
-		if got := hours(d); got != want {
-			t.Errorf("hours(%v) = %q, want %q", d, got, want)
+		if got := Hours(d); got != want {
+			t.Errorf("Hours(%v) = %q, want %q", d, got, want)
 		}
 	}
 }

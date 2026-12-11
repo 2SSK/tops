@@ -1,0 +1,8 @@
+lab (tops-e2e)  namespaces through vps-01
+
+  namespace        state       retention  running  managed
+✓ default          registered  72h        0        spec
+✓ drills           registered  24h        0        spec
+· temporal-system  registered  168h       2        system
+
+the spec's namespaces are in place

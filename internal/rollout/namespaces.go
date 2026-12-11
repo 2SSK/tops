@@ -119,14 +119,14 @@ func (n Namespaces) unseen(ctx context.Context) (node, why string) {
 			if c.Action == "create" {
 				return node, "it does not list " + c.Name
 			}
-			return node, fmt.Sprintf("it lists %s with retention %s, not %s", c.Name, hours(c.Was), hours(c.Retention))
+			return node, fmt.Sprintf("it lists %s with retention %s, not %s", c.Name, Hours(c.Was), Hours(c.Retention))
 		}
 	}
 	return "", ""
 }
 
-// hours is a retention as the spec usually writes it: "72h".
-func hours(d time.Duration) string {
+// Hours is a retention as the spec usually writes it: "72h".
+func Hours(d time.Duration) string {
 	if d%time.Hour == 0 {
 		return fmt.Sprintf("%dh", d/time.Hour)
 	}

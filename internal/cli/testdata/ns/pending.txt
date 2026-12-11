@@ -1,0 +1,10 @@
+lab (tops-e2e)  namespaces through vps-01
+
+  namespace        state       retention  running  managed
+~ default          registered  72h → 48h  12       spec       update
++ perf             -           12h        -        spec       create
+✓ drills           registered  24h        0        spec
+· temporal-system  registered  168h       2        system
+· billing          registered  720h       0        unmanaged
+
+not as the spec says: 1 to create, 1 to update. apply with: tops -e lab ns ensure

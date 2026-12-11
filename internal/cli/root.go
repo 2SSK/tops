@@ -51,7 +51,7 @@ func NewRootCommand(opts *Options) *cobra.Command {
 		&cobra.Group{ID: "spec", Title: "Spec:"},
 		&cobra.Group{ID: "integrate", Title: "Integrate:"},
 		&cobra.Group{ID: "change", Title: "Change:"},
-		&cobra.Group{ID: "observe", Title: "Observe:"},
+		&cobra.Group{ID: "look", Title: "Look:"},
 	)
 	root.SetHelpCommandGroupID("integrate")
 	root.SetCompletionCommandGroupID("integrate")
@@ -66,6 +66,7 @@ func NewRootCommand(opts *Options) *cobra.Command {
 	root.AddCommand(newPlanCommand(opts))
 	root.AddCommand(newBootstrapCommand(opts))
 	root.AddCommand(newStatusCommand(opts))
+	root.AddCommand(newNsCommand(opts))
 
 	// Cobra adds completion only to a root that has subcommands, so this comes last.
 	root.InitDefaultCompletionCmd()
