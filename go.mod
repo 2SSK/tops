@@ -2,7 +2,7 @@ module github.com/2SSK/tops
 
 go 1.26.10
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/aymanbagabas/go-udiff v0.4.1
@@ -14,7 +14,7 @@ require (
 	go.temporal.io/api v1.62.8
 	go.temporal.io/server v1.31.5
 	go.yaml.in/yaml/v3 v3.0.4
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
@@ -40,7 +40,7 @@ require (
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect
