@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"slices"
 	"time"
 
@@ -32,31 +31,9 @@ func newBootstrapCommand(opts *Options) *cobra.Command {
 		GroupID: "change",
 		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			env, err := loadEnv(cmd, opts)
-			if err != nil {
-				return err
-			}
-			req := newRequest(opts, time.Now())
-			req.ApplyID = applyID(req.RunID)
-			log, err := openRunLog(cmd, opts, env, req, "bootstrap")
-			if err != nil {
-				return err
-			}
-			defer func() { _ = log.Close() }()
-			doc := newRollout(env, "bootstrap", req.ApplyID)
-			err = bootstrap(cmd, opts, env, req, yes, doc, log)
-			logEnd(log, err)
-			if !opts.JSON {
-				return err
-			}
-			doc.end(err)
-			if werr := term.WriteJSON(cmd.OutOrStdout(), doc); werr != nil {
-				return errors.Join(err, werr)
-			}
-			if err != nil {
-				return &term.Reported{Err: err} // the Rollout says why
-			}
-			return nil
+			return runChange(cmd, opts, "bootstrap", func(env *fleet.Env, req wire.Request, doc *rolloutDocument, log *runlog.Run) error {
+				return bootstrap(cmd, opts, env, req, yes, doc, log)
+			})
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "start without asking")
@@ -75,15 +52,7 @@ func bootstrap(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Reque
 		return err
 	}
 	defer c.Close()
-	held, ctx, err := remote.Hold(cmd.Context(), c.nodes, wire.Lease{
-		Env:     env.Name,
-		Cluster: env.Cluster.Cluster,
-		RunID:   req.RunID,
-		ApplyID: req.ApplyID,
-		Command: "bootstrap",
-		By:      req.By,
-		PID:     os.Getpid(),
-	})
+	held, ctx, err := remote.Hold(cmd.Context(), c.nodes, lease(env, req, "bootstrap"))
 	if err != nil {
 		return err
 	}
@@ -198,10 +167,7 @@ func runBootstrap(ctx context.Context, env *fleet.Env, p *progress, b *rollout.B
 	stop() // the line is cleared before anything else is written: the summary, or the error
 	doc.Steps = append(doc.Steps, steps...)
 	if err != nil {
-		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
-			return cause // lock.lost: the run stopped because another run took the lock
-		}
-		return err
+		return WhyStopped(ctx, err)
 	}
 	owned, err := ownedShards(ctx, reader, frontendNames(env)[0])
 	if err != nil {

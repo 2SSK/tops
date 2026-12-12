@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/2SSK/tops/internal/cluster"
+	"github.com/2SSK/tops/internal/rollout"
 	"github.com/2SSK/tops/internal/term"
 )
 
@@ -134,10 +135,20 @@ func runLog(t *testing.T, path string, n int) []map[string]any {
 	return recs
 }
 
+// TestRolloutNothing: a run that went well without a step had nothing to do.
+func TestRolloutNothing(t *testing.T) {
+	d := newRollout(labEnv(t), "ns ensure", "20261130T101500Z-9c1e")
+	d.end(nil)
+	if d.Result != "nothing" || d.Error != nil {
+		t.Errorf("result %q, error %+v", d.Result, d.Error)
+	}
+}
+
 // TestRolloutEnd: the error a run ended with is the Rollout's result and its error; a run
 // that went well has none.
 func TestRolloutEnd(t *testing.T) {
 	d := newRollout(labEnv(t), "bootstrap", "20261130T101500Z-9c1e")
+	d.Steps = append(d.Steps, rollout.Step{Action: "stage", Result: "ok"})
 	d.end(nil)
 	if d.Result != "ok" || d.Error != nil {
 		t.Errorf("ok: result %q, error %+v", d.Result, d.Error)

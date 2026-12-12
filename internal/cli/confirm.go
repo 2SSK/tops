@@ -12,10 +12,9 @@ import (
 )
 
 // confirm asks question on out and reads the answer from in (design brief "Confirmations and
-// no, and refuses with not as its what. -y (yes) answers without asking. with no terminal
-// typed input"). Only "y" is yes: anything else, an empty line or the end of input too, is
+// typed input") . Only "y" is yes: anything else, an empty line or the end of input too, is
+// no, and refuses with not as its  what. -y (yes) answers without asking. With no terminal
 // to ask on, or with --json, nobody can answer: confirm refuses at once instead of waiting.
-// Ctrl-C while it waits ends the wait with ctx's cause: the run is interrupted, exit 130.
 func confirm(ctx context.Context, opts *Options, yes bool, in io.Reader, out io.Writer, question, not string) error {
 	if yes {
 		return nil

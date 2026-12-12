@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/2SSK/tops/internal/cluster"
+	"github.com/2SSK/tops/internal/fleet"
 	"github.com/2SSK/tops/internal/rollout"
 	"github.com/2SSK/tops/internal/spec"
 	"github.com/2SSK/tops/internal/term"
@@ -64,7 +65,7 @@ func newNsCommand(opts *Options) *cobra.Command {
 		Args:    usageArgs(cobra.NoArgs),
 		RunE:    list.RunE,
 	}
-	ns.AddCommand(list)
+	ns.AddCommand(list, newNsEnsureCommand(opts))
 	return ns
 }
 
@@ -82,9 +83,24 @@ func nsList(cmd *cobra.Command, opts *Options) error {
 	defer cancel()
 	reader := frontendReader(env, c)
 	defer func() { _ = reader.Close() }()
-	listed, through, err := listNamespaces(ctx, reader, frontendNames(env))
+	doc, err := readNamespaces(ctx, env, reader)
 	if err != nil {
 		return err
+	}
+	out := cmd.OutOrStdout()
+	if opts.JSON {
+		return term.WriteJSON(out, doc)
+	}
+	_, err = io.WriteString(out, namespacesPage(doc, StyleFor(out, *opts)))
+	return err
+}
+
+// readNamespaces is the namespaces as the first of env's frontends that answers lists them,
+// each with its running workflows counted there and what ns ensure would change.
+func readNamespaces(ctx context.Context, env *fleet.Env, reader *cluster.Reader) (*namespacesDocument, error) {
+	listed, through, err := listNamespaces(ctx, reader, frontendNames(env))
+	if err != nil {
+		return nil, err
 	}
 	rows := namespaceRows(env.Cluster.Namespaces, listed)
 	for i, r := range rows {
@@ -94,20 +110,14 @@ func nsList(cmd *cobra.Command, opts *Options) error {
 			}
 		}
 	}
-	doc := &namespacesDocument{
+	return &namespacesDocument{
 		Kind:        "Namespaces",
 		TopsVersion: Version,
 		Env:         env.Name,
 		Cluster:     env.Cluster.Cluster,
 		Through:     through,
 		Namespaces:  rows,
-	}
-	out := cmd.OutOrStdout()
-	if opts.JSON {
-		return term.WriteJSON(out, doc)
-	}
-	_, err = io.WriteString(out, namespacesPage(doc, StyleFor(out, *opts)))
-	return err
+	}, nil
 }
 
 // listNamespaces is the namespaces as the first of frontends that answers lists them, and
@@ -194,22 +204,29 @@ func retention(ms int64) string {
 	return rollout.Hours(time.Duration(ms) * time.Millisecond)
 }
 
-// namespacesPage is the human output (app-flow "ns list"): a row per namespace with its mark,
-// + to create and ~ to update for ns ensure, then what ns ensure would do.
+// namespacesPage is the human output of ns list (app-flow "ns list"): the table, then what
+// ns ensure would do.
 func namespacesPage(d *namespacesDocument, st term.Style) string {
+	creates, updates := d.pending()
+	if creates+updates == 0 {
+		return namespacesTable(d, st) + "the spec's namespaces are in place\n"
+	}
+	return namespacesTable(d, st) + fmt.Sprintf("not as the spec says: %d to create, %d to update. apply with: tops -e %s ns ensure\n", creates, updates, d.Env)
+}
+
+// namespacesTable is a row per namespace with its mark, + to create and ~ to update for ns
+// ensure, under the env and the frontend that listed them.
+func namespacesTable(d *namespacesDocument, st term.Style) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%s)  namespaces through %s\n\n", d.Env, d.Cluster, d.Through)
 	rows := [][]string{{"  namespace", "state", "retention", "running", "managed", ""}}
-	creates, updates := 0, 0
 	for _, r := range d.Namespaces {
 		mark, kept, action := term.OK, retention(r.RetentionMs), ""
 		switch {
 		case r.Change != nil && r.Change.Action == "create":
 			mark, kept, action = term.Add, retention(r.Change.RetentionMs), "create"
-			creates++
 		case r.Change != nil:
 			mark, kept, action = term.Change, kept+" \u2192 "+retention(r.Change.RetentionMs), "update"
-			updates++
 		case r.Managed != "spec":
 			mark = term.Skip
 		}
@@ -220,11 +237,20 @@ func namespacesPage(d *namespacesDocument, st term.Style) string {
 		rows = append(rows, []string{st.Mark(mark) + " " + r.Name, dash(r.State), kept, running, r.Managed, action})
 	}
 	b.WriteString(markTable(rows) + "\n")
-	if creates+updates == 0 {
-		b.WriteString("the spec's namespaces are in place\n")
-		return b.String()
-	}
-
-	fmt.Fprintf(&b, "not as the spec says: %d to create, %d to update. apply with: tops -e %s ns ensure\n", creates, updates, d.Env)
 	return b.String()
+}
+
+// pending is how many namespaces ns ensure would create and update.
+func (d *namespacesDocument) pending() (creates, updates int) {
+	for _, r := range d.Namespaces {
+		if r.Change == nil {
+			continue
+		}
+		if r.Change.Action == "create" {
+			creates++
+		} else {
+			updates++
+		}
+	}
+	return creates, updates
 }

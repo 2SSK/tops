@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -9,7 +12,10 @@ import (
 	"github.com/2SSK/tops/internal/fleet"
 	"github.com/2SSK/tops/internal/plan"
 	"github.com/2SSK/tops/internal/rollout"
+	"github.com/2SSK/tops/internal/runlog"
 	"github.com/2SSK/tops/internal/term"
+	"github.com/2SSK/tops/internal/wire"
+	"github.com/spf13/cobra"
 )
 
 // rolloutDocument is the --json result of a command that changes the cluster (backend schema
@@ -55,13 +61,69 @@ func rolloutResult(err error) string {
 	return "failed"
 }
 
-// end records how the run ended with err.
+// end records how the run ended with err. A run that went well without a step had nothing
+// to do.
 func (d *rolloutDocument) end(err error) {
 	d.Result = rolloutResult(err)
+	if d.Result == "ok" && len(d.Steps) == 0 {
+		d.Result = "nothing"
+	}
 	if err != nil {
 		r := toRefusal(err)
 		d.Error = &r
 	}
+}
+
+// runChange runs command, which changes env's cluster, as one run (TRD "Run log"): its
+// request and apply id, its run log, and its Rollout, which --json writes however it ended.
+func runChange(cmd *cobra.Command, opts *Options, command string, run func(*fleet.Env, wire.Request, *rolloutDocument, *runlog.Run) error) error {
+	env, err := loadEnv(cmd, opts)
+	if err != nil {
+		return err
+	}
+	req := newRequest(opts, time.Now())
+	req.ApplyID = applyID(req.RunID)
+	log, err := openRunLog(cmd, opts, env, req, command)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = log.Close() }()
+	doc := newRollout(env, command, req.ApplyID)
+	err = run(env, req, doc, log)
+	doc.end(err)
+	logEnd(log, doc.Result, err)
+	if !opts.JSON {
+		return err
+	}
+	if werr := term.WriteJSON(cmd.OutOrStdout(), doc); werr != nil {
+		return errors.Join(err, werr)
+	}
+	if err != nil {
+		return &term.Reported{Err: err} // the Rollout says why
+	}
+	return nil
+}
+
+// lease is what a run of command holds on every node of env while it changes them.
+func lease(env *fleet.Env, req wire.Request, command string) wire.Lease {
+	return wire.Lease{
+		Env:     env.Name,
+		Cluster: env.Cluster.Cluster,
+		RunID:   req.RunID,
+		ApplyID: req.ApplyID,
+		Command: command,
+		By:      req.By,
+		PID:     os.Getpid(),
+	}
+}
+
+// WhyStopped is why a run under the lock stopped with err: ctx's cause when that is not a
+// cancel (lock.lost: another run took the lock), else err.
+func WhyStopped(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+		return cause
+	}
+	return err
 }
 
 // applyID names a run's changes on the nodes (snapshots, history, the lease): its run id

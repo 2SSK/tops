@@ -34,10 +34,10 @@ func logStep(log *runlog.Run, s rollout.Step) {
 
 // logEnd logs how the run ended: its result as the Rollout has it and, when it did not go
 // well, the error's code and message.
-func logEnd(log *runlog.Run, err error) {
+func logEnd(log *runlog.Run, result string, err error) {
 	if err == nil {
 		log.Info("end", "result", "ok")
 		return
 	}
-	log.Error("end", "result", rolloutResult(err), "error_code", toRefusal(err).Code, "error", err.Error())
+	log.Error("end", "result", result, "error_code", toRefusal(err).Code, "error", err.Error())
 }

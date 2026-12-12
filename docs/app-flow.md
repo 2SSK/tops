@@ -404,7 +404,29 @@ not as the spec says: 1 to create, 1 to update. apply with: tops -e lab ns ensur
 
 `ns list` shows `+`/`~` for what `ns ensure` would do, and changes nothing; it reads through the first frontend
 that answers and counts running workflows there (`CountWorkflowExecutions`, `ExecutionStatus="Running"`).
-Done in T3.9 (9c); `ns ensure` is 9d.
+
+`ns ensure` connects to every node and holds the lock on each, then shows the same table. With nothing to do it
+ends there with `the spec's namespaces are in place` (`--json`: `result: "nothing"`, no step). Otherwise it asks,
+then makes every change through the first frontend as one `namespace` step, with the live line while it waits:
+
+```
+lab (tops-e2e)  namespaces through vps-01
+
+  namespace        state       retention  running  managed
+✓ default          registered  72h        0        spec
+~ drills           registered  24h → 36h  0        spec       update
+· perf             registered  12h        0        unmanaged
+· temporal-system  registered  168h       2        system
+
+change the namespaces of lab (tops-e2e): 0 to create, 1 to update? [y/N] y
+ns ensure 20261211T182146Z-2619
+ 0:00  ✓ vps-01               namespace
+
+✓ ns ensure 20261211T182146Z-2619 done in 0s · 0 created, 1 updated · every frontend lists them
+```
+
+A run log as every change has; no history record on the nodes, whose files it does not touch. Done in T3.9
+(9c `ns list`, 9d `ns ensure`).
 
 `--json`: `Namespaces` (list), `Rollout` (ensure).
 
