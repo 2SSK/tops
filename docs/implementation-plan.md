@@ -1024,6 +1024,12 @@ every frontend); e2e for the rows below.
 | `ns ensure` idempotent             | `tops -e lab ns ensure -y && tops -e lab ns ensure -y --json \| jq -e '.result == "nothing"'`                                                                                                                                     |
 | Lock refuses a second run          | e2e: two `bootstrap` at once; one exits 3 `lock.held`                                                                                                                                                                             |
 
+`make e2e` runs every row: `TestBootstrapFreshLab`, `TestStatusHealthy` (rings), `TestBootstrapSecondPlanClean`,
+`TestStatusNodeDown`, `TestBootstrapResumes` (matching and worker stopped as a killed run leaves them, then a
+run killed with SIGTERM once it started matching), `TestRenewedNodes` (the used datastore, then resume onto the
+new nodes, with a workflow the test completes as its own worker), `TestNsEnsure` and `TestLockRefusesSecond`;
+"one unit per role" is checked after each bootstrap.
+
 # T4: change safely (v0.4.0)
 
 Demo: a hot key changes with no restart; a restart key restarts each reader once, role-major; killing a node

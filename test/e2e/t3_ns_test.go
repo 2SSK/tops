@@ -10,10 +10,11 @@ import (
 // nsJSON is the part of ns list --json these tests read.
 type nsJSON struct {
 	Namespaces []struct {
-		Name    string `json:"name"`
-		State   string `json:"state"`
-		Managed string `json:"managed"`
-		Change  *struct {
+		Name        string `json:"name"`
+		State       string `json:"state"`
+		RetentionMs int64  `json:"retentionMs"`
+		Managed     string `json:"managed"`
+		Change      *struct {
 			Action string `json:"action"`
 		} `json:"change"`
 	} `json:"namespaces"`

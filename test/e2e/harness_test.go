@@ -20,6 +20,7 @@ import (
 var (
 	labDir  = flag.String("lab", "../../lab", "the VPSLAB checkout")
 	topsBin = flag.String("tops", "../../bin/tops", "the tops binary under test")
+	repoDir = flag.String("repo", "../..", "the tops checkout whose Makefile runs the lab: make lab-renew")
 )
 
 // The lab contract: what the suite may use from VPSLAB.
@@ -31,7 +32,7 @@ var (
 
 func TestMain(m *testing.M) {
 	flag.Parse()
-	for _, p := range []*string{labDir, topsBin} {
+	for _, p := range []*string{labDir, topsBin, repoDir} {
 		abs, err := filepath.Abs(*p)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
