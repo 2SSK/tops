@@ -6,7 +6,32 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
 ### Added
+
+- `tops -e <env> bootstrap [-y]`: installs Temporal on fresh nodes and starts every role. Under the cluster lock it reads the sizes, the store and each node, shows the plan and asks (only `y` is yes; `-y` skips the question, and with no terminal or with `--json` it refuses with `refused.no_tty` instead of waiting). Then it stages the releases, sets up or migrates the databases from the first node, validates and writes every node's files, and starts the roles in stages (frontend, history, matching, worker), one node at a time, each waited for until its ring is whole and it is back; last, the spec's namespaces. It ends with what tops leaves to the operator (load balancer, Prometheus targets, a first backup). Exit 0 done, 1 failed, 3 refused, 130 interrupted; `--json` prints one `Rollout` document however it ends.
+- Bootstrap resumes: what the store names decides, not what the nodes look like. A run that was interrupted, or nodes that were recreated, carry on from the cluster the store holds: roles already active are skipped, the namespaces and workflows are kept. A store that holds another cluster is `refused.datastore_in_use`; a node with `temporal@*` units next to an empty store is `refused.node_in_use`; a port held by another process is `refused.ports_in_use`, with that process. Exit 3, nothing changed.
+- `tops -e <env> status`: every node and role (active or not, in its ring in every frontend's view), the rings, the shards history owns, and the store with its schema versions. Healthy exits 0; unhealthy exits 5 with each problem and the command to look at next. An unreachable node is a row and a problem, not a failure; the rest is still read. `--json` prints a `Status` document.
+- `tops -e <env> ns [list]`: each namespace's state, retention, running workflows and who manages it (`spec`, `system`, `unmanaged`), and what `ns ensure` would do (`+` create, `~` retention change). `--json` prints a `Namespaces` document. Exit 5 when no frontend answers.
+- `tops -e <env> ns ensure [-y]`: under the lock, creates the spec's missing namespaces and sets the retention of those that differ, through the first frontend, then waits until every frontend lists them so (30 s, `rollout.namespace_unseen`). A namespace the spec does not name is never changed or deleted. Nothing to do exits 0 without asking (`--json`: `result: "nothing"`).
+- Every run that changes a cluster has a run log, one JSON record per line in `${XDG_STATE_HOME:-~/.local/state}/tops/runs/`, from who started it to how it ended, each step with its time; errors name it; the newest 100 are kept. `--debug` copies it to stderr.
+- On a terminal, the live line on stderr shows the steps running now and for how long; each step gets its line on stdout as it ends. A reader that goes away (`tops … | head`) does not stop a run.
+- `temporal.mirror`: nodes download the Temporal releases from a mirror that serves GitHub's paths; the checksums still come from GitHub over TLS, and the node checks every archive against them.
+- The cluster lock: a lease on every node, taken in spec order and renewed every 30 s. A second run is `lock.held` (exit 3), naming who holds it and since when; a run that loses its lease stops with `lock.lost`. A lease nobody renews expires 2 min after its last renewal; Ctrl-C and SIGTERM release it.
+- `make e2e` runs the whole T3 acceptance on VPSLAB, from a reset lab: bootstrap in under 5 minutes, status, a node down, a bootstrap killed and resumed, recreated nodes with a workflow that completes, a used datastore refused, `ns ensure` both ways, and the lock. The reports are attached to this release.
+- The sizing constants are measured on VPSLAB for Temporal 1.31, and `validate` refuses a pinned `memoryMax` below a role's measured floor.
+
+### Changed
+
+- The help groups the read-only commands under `Look:` (`status`, `ns`).
+
+### Fixed
+
+- Built with Go 1.26.12 and `golang.org/x/net` v0.64.0 for GO-2026-7049, GO-2026-7051 and GO-2026-7052.
+- A release download fails after 60 s without data, instead of after 10 min in all.
+
+### Node helper
 
 - The node helper's `stage` op, which `bootstrap` will run: it creates the `temporal` system user (home `/var/lib/temporal`, 0750, no shell) and installs the server and CLI releases. The workstation reads each archive's sha256 from the release's `checksums.txt` over TLS; the node downloads the archive and refuses one that does not match (`release.checksum`). Only the named binaries are extracted, into a temporary directory renamed into place, so a half-installed release never looks installed. `/opt/temporal/current` is set on the first install only; the newest 3 server releases are kept. A second run changes and downloads nothing.
 - Helper ops time out after 60 s, `stage` and `schema` after 10 min. The helper ends its own op then, so a fenced op never holds the node longer, even when the workstation is gone; the workstation waits 15 s more for the answer.
