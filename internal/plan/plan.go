@@ -6,11 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/2SSK/tops/internal/catalog"
 	"github.com/2SSK/tops/internal/render"
+	"github.com/2SSK/tops/internal/settings"
 	"github.com/2SSK/tops/internal/term"
 	"github.com/2SSK/tops/internal/wire"
 	"github.com/aymanbagabas/go-udiff"
@@ -48,9 +52,18 @@ type FileChange struct {
 
 // RoleChange is one role on the node: started, stopped, or kept and maybe restarted.
 type RoleChange struct {
-	Role    string     `json:"role"`
-	Action  RoleAction `json:"action"`
-	Restart bool       `json:"restart"` // kept, and one of its files changes
+	Role      string      `json:"role"`
+	Action    RoleAction  `json:"action"`
+	Restart   bool        `json:"restart"`        // kept, and one of its files changes
+	HotReload bool        `json:"hotReload"`      // kept, not restarted, and its dynamic config changes
+	Keys      []KeyChange `json:"keys,omitempty"` // the dynamic-config keys that change, with their class
+}
+
+// KeyChange is one dynamic-config key whose values change, and how the change reaches the
+// role: hot, restart, or unknown (planned as a restart).
+type KeyChange struct {
+	Key   string `json:"key"`
+	Apply string `json:"apply"`
 }
 
 // Validated says whether the target Temporal checked the rendered files on this node.
@@ -140,19 +153,86 @@ func Rejected(node, version string, r wire.Rejection) *term.UserError {
 }
 
 // Node plans one node: files is what tops would install, facts what is there, version the
-// spec's Temporal version, and secrets the values no diff may show.
-func Node(name, version string, files render.FileSet, facts wire.Facts, secrets []string) NodePlan {
-	p := NodePlan{Name: name, Reachable: true, Roles: []RoleChange{}, Files: []FileChange{}, Validated: validated(version, facts.Releases)}
+// spec's Temporal version, c the catalog whose classes decide hot or restart, and secrets
+// the values no diff may show.
+func Node(name, version string, files render.FileSet, facts wire.Facts, c *catalog.Catalog, secrets []string) NodePlan {
+	p := NodePlan{
+		Name:      name,
+		Reachable: true,
+		Roles:     []RoleChange{},
+		Files:     []FileChange{},
+		Validated: validated(version, facts.Releases),
+	}
+	keys := map[string][]KeyChange{}
 	for _, f := range files {
-		if c, ok := fileChange(f, facts, secrets); ok {
-			p.Files = append(p.Files, c)
+		ch, ok := fileChange(f, facts, secrets)
+		if !ok {
+			continue
 		}
+		if f.Effect == render.Dynamic {
+			ch.Effect, keys[f.Role] = dynamicEffect(ch.Action, f.Content, facts.Files[f.Path], c)
+		}
+		p.Files = append(p.Files, ch)
 	}
 	for _, path := range facts.Unknown {
-		p.Files = append(p.Files, FileChange{Path: path, Action: Remove})
+		p.Files = append(p.Files, FileChange{
+			Path:   path,
+			Action: Remove,
+		})
 	}
-	p.Roles = roleChanges(files, facts.Applied, p.Files)
+	p.Roles = roleChanges(files, facts.Applied, p.Files, keys)
 	return p
+}
+
+// dynamicEffect is how a changed dynamic-config file reaches its role: hot-reload when evey
+// key that changes is hot, else a restart of the role. A file the node lacks, or whose copy
+// does not parse, restarts the role: there are no keys to compare.
+func dynamicEffect(action Action, want []byte, live wire.FileState, c *catalog.Catalog) (render.Effect, []KeyChange) {
+	if action != Update {
+		return render.RestartRole, nil
+	}
+	if live.SHA256 == sha(want) {
+		return render.HotReload, nil // only its mode or owner changes
+	}
+	keys, ok := changedKeys(live.Content, want, c)
+	if !ok {
+		return render.RestartRole, nil
+	}
+	for _, k := range keys {
+		if k.Apply != "hot" {
+			return render.RestartRole, keys
+		}
+	}
+	return render.HotReload, keys
+}
+
+// changedKeys is every key set on one side only or with other values, sorted with its
+// class; false when either side does not parse.
+func changedKeys(live, want []byte, c *catalog.Catalog) ([]KeyChange, bool) {
+	was, _, errWas := settings.Parse("live", live, c)
+	now, _, errNow := settings.Parse("want", want, c)
+	if errWas != nil || errNow != nil {
+		return nil, false
+	}
+	changed := map[string]bool{}
+	for key, e := range now {
+		changed[key] = !reflect.DeepEqual(e.Values, was[key].Values)
+	}
+	for key := range was {
+		if _, ok := now[key]; !ok {
+			changed[key] = true
+		}
+	}
+	var keys []KeyChange
+	for _, key := range slices.Sorted(maps.Keys(changed)) {
+		if changed[key] {
+			keys = append(keys, KeyChange{
+				Key:   key,
+				Apply: c.Class(key).Apply,
+			})
+		}
+	}
+	return keys, true
 }
 
 // fileChange compares one file with the node's copy. Content, mode and owner all count.
@@ -186,8 +266,9 @@ func drifted(path string, live wire.FileState, applied *wire.Applied) bool {
 }
 
 // roleChanges starts the roles tops has not enabled here, stops the ones the spec dropped,
-// and restarts a kept role when one of its files, or a shared file, changes.
-func roleChanges(files render.FileSet, applied *wire.Applied, changes []FileChange) []RoleChange {
+// restarts a kept role when one of its files, or a shared file, changes, and hot-reloads one
+// whose only change is a hot-reload. keys are the changed keys by role.
+func roleChanges(files render.FileSet, applied *wire.Applied, changes []FileChange, keys map[string][]KeyChange) []RoleChange {
 	var enabled []string
 	if applied != nil {
 		enabled = applied.Roles
@@ -203,10 +284,7 @@ func roleChanges(files render.FileSet, applied *wire.Applied, changes []FileChan
 			roles = append(roles, RoleChange{Role: f.Role, Action: Start})
 			continue
 		}
-		restart := slices.ContainsFunc(changes, func(c FileChange) bool {
-			return c.Role == f.Role || c.Effect == render.RestartAll
-		})
-		roles = append(roles, RoleChange{Role: f.Role, Action: Keep, Restart: restart})
+		roles = append(roles, kept(f.Role, changes, keys[f.Role]))
 	}
 	for _, r := range enabled {
 		if !slices.Contains(wanted, r) {
@@ -214,6 +292,24 @@ func roleChanges(files render.FileSet, applied *wire.Applied, changes []FileChan
 		}
 	}
 	return roles
+}
+
+// kept is a role that stays: restarted when on of its files changes, other than by a
+// hot-reload, or a shared file does; else hot-reloaded when its dynamic config changes.
+func kept(role string, changes []FileChange, keys []KeyChange) RoleChange {
+	restart := slices.ContainsFunc(changes, func(c FileChange) bool {
+		return c.Role == role && c.Effect != render.HotReload || c.Effect == render.RestartAll
+	})
+	hot := !restart && slices.ContainsFunc(changes, func(c FileChange) bool {
+		return c.Role == role && c.Effect == render.HotReload
+	})
+	return RoleChange{
+		Role:      role,
+		Action:    Keep,
+		Restart:   restart,
+		HotReload: hot,
+		Keys:      keys,
+	}
 }
 
 // validated is whether the spec's release checked the files. Until bootstrap stages a

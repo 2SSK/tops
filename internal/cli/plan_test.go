@@ -353,3 +353,42 @@ func TestValidatedOn(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanKeyClasses: an earlier apply wrote other dynamic config. vps-01's history has
+// another cacheTTL (restart), vps-02's another maxIDLength (hot), vps-03's frontend another
+// namespaceRPS (unclassified): the page says which, and why.
+func TestPlanKeyClasses(t *testing.T) {
+	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
+	earlier := map[int][2]string{
+		0: {"/etc/temporal/dynamicconfig-history.yaml", "history.cacheTTL:\n  - value: 2h\nlimit.maxIDLength:\n  - value: 1000\n"},
+		1: {"/etc/temporal/dynamicconfig-history.yaml", "history.cacheTTL:\n  - value: 1h\nlimit.maxIDLength:\n  - value: 500\n"},
+		2: {"/etc/temporal/dynamicconfig-frontend.yaml", "frontend.namespaceRPS:\n  - value: 2000\n"},
+	}
+	answer := func(i int, args wire.FactsArgs) wire.Facts {
+		f := applied(env)(i, args)
+		path, content := earlier[i][0], earlier[i][1]
+		f.Files[path] = wire.FileState{Exists: true, SHA256: shaOf(content), Mode: "0640", Owner: "root", Group: "temporal", Content: []byte(content)}
+		f.Applied.Files[path] = wire.AppliedFile{SHA256: shaOf(content)}
+		return f
+	}
+	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: answer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, planPage(d, term.Style{Unicode: true}),
+		"\nvps-01\n  history\n    ~ /etc/temporal/dynamicconfig-history.yaml                     restart role\n",
+		"        -  - value: 2h\n        +  - value: 1h\n",
+		"    → restarts history (history.cacheTTL is restart)\n",
+		"\nvps-02\n  history\n    ~ /etc/temporal/dynamicconfig-history.yaml                     hot-reload\n",
+		"    ↻ reloads history, no restart (limit.maxIDLength is hot)\n",
+		"    → restarts frontend (frontend.namespaceRPS is unclassified, restarting to be safe)\n",
+		"\n3 nodes change · 2 restarts · 0 drift\n",
+	)
+	var b strings.Builder
+	if err := term.WriteJSON(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), `{"role":"history","action":"keep","restart":false,"hotReload":true,"keys":[{"key":"limit.maxIDLength","apply":"hot"}]}`) {
+		t.Errorf("json:\n%s", b.String())
+	}
+}

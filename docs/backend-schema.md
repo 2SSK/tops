@@ -836,7 +836,9 @@ one document on stdout per run, also on failure. Fields are only added within a 
 | `targets`                   | file-SD array  | no envelope                                                                                       | T5.6  |
 | `logs --raw`                | NDJSON         | one `JournalEntry` per line, no envelope                                                          | T5.2  |
 
-`NodePlan`: `{name, reachable, version: {live, spec}, roles: [{role, action: keep|start|stop, restart, hotReload, keys: [{key, apply}]}], files: [{path, role, action: create|update|remove, effect, diff, drift}], firewall: [{group, ports, add, remove}], validated: {ok, release, checks}}`. `diff` is a unified diff with secret values replaced by `***`.
+`NodePlan`: `{name, reachable, version: {live, spec}, roles: [{role, action: keep|start|stop, restart, hotReload, keys: [{key, apply}]}], files: [{path, role, action: create|update|remove, effect, diff, drift}], firewall: [{group, ports, add, remove}], validated: {ok, release, checks}}`. `diff` is a unified diff with secret values replaced by `***`. A dynamic-config file's `effect` is `hot-reload` when every key whose values change is `hot`, else
+`restart role`; a copy the node lacks or that does not parse is `restart role`. `keys` are the role's changed keys,
+sorted, with `apply` `hot`, `restart` or `unknown`; `hotReload` is set only when the role does not restart.
 
 `Step`: `{node, role, action: gate|write|restart|start|stop|hot|stage|schema|validate|namespace|firewall|lock|unlock, startedAt, durationMs, result: ok|failed|skipped, gate?: {conditions: [{name, ok, detail}]}, error?}`.
 

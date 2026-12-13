@@ -20,6 +20,7 @@ const (
 	RestartRole Effect = "restart role"        // the file's role restarts
 	RestartAll  Effect = "restart all roles"   // every role on the node restarts
 	Dynamic     Effect = "hot or restart role" // plan decides from the classes of the changed keys
+	HotReload   Effect = "hot-reload"          // plan's Dynamic when every changed key is hot :nothing restarts
 )
 
 // SharedEnvPath is the environment every role on a node starts with: the secrets.

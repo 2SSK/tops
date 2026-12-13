@@ -1060,8 +1060,11 @@ a ring is an unknown member. Node stopped comes with `node remove` (T6.6).
 
 **Learn first.** TRD "Plan and apply"; concepts "Static vs dynamic config".
 
-**Build.** Classify each changed dynamic-config key through the catalog class (unknown = restart, noted);
-file classes per role; role start/stop from `roles` vs `applied.json`; drift lines from `applied.json`.
+**Build.** Classify each changed dynamic-config key through the catalog class (unknown = restart, noted):
+both copies parsed with `settings.Parse`, a key changed when its values differ or one side lacks it.
+File classes per role, role start/stop from `roles` vs `applied.json`, and drift from `applied.json` were
+built in T2.6; this step adds `hotReload` and `keys` per role and the page's reasons. The `current` row is
+`safety.VersionChange` (T4.1), wired in T4.3; firewall and host rows come with T6.
 
 **Verify.** `go test -race -cover ./internal/plan/...` (>= 90%; a property test: no secret in any diff).
 

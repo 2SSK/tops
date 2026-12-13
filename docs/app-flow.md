@@ -284,7 +284,8 @@ Lock: no. Nodes: Connect; writes only the helper binary and `/run/tops/<run-id>`
     + <path>                                   create
     ~ <path>                                   <hot-reload|restart>
         <unified diff, secrets ***>
-    → restarts <role> (<key> is <restart|unknown>)
+    → restarts <role> (<key> is restart; <key> is unclassified, restarting to be safe)
+    ↻ reloads <role>, no restart (<key> is hot)
     + starts <role> | - stops <role>
   ! drift: <path> edited by hand since <apply-id>; apply overwrites it
 

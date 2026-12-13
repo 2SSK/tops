@@ -5,11 +5,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/2SSK/tops/internal/catalog"
 	"github.com/2SSK/tops/internal/render"
 	"github.com/2SSK/tops/internal/wire"
 )
 
 const password = "s3cret-pass-1"
+
+// cat is the 1.31 catalog: its classes decide hot or restart.
+var cat = func() *catalog.Catalog {
+	c, err := catalog.Load("1.31")
+	if err != nil {
+		panic(err)
+	}
+	return c
+}()
 
 // files is a small node: one shared file holding the secret, and two roles' env files.
 func files() render.FileSet {
@@ -23,9 +33,14 @@ func files() render.FileSet {
 // installed is a node where tops applied files() and enabled both roles: every file as
 // tops would write it, recorded in applied.json, and 1.31.3 staged.
 func installed() wire.Facts {
+	return installedOf(files())
+}
+
+// installedOf is a node where tops applied fs and enabled frontend and history.
+func installedOf(fs render.FileSet) wire.Facts {
 	f := wire.Facts{Files: map[string]wire.FileState{}, Unknown: []string{}, Releases: []string{"1.31.3"},
 		Applied: &wire.Applied{Files: map[string]wire.AppliedFile{}, Roles: []string{"frontend", "history"}}}
-	for _, file := range files() {
+	for _, file := range fs {
 		f.Files[file.Path] = wire.FileState{Exists: true, SHA256: sha(file.Content), Mode: mode(file), Owner: file.Owner, Group: file.Group}
 		f.Applied.Files[file.Path] = wire.AppliedFile{SHA256: sha(file.Content)}
 	}
@@ -54,7 +69,7 @@ func TestWant(t *testing.T) {
 // the files cannot be validated because no release is staged yet.
 func TestBareNode(t *testing.T) {
 	bare := wire.Facts{Files: map[string]wire.FileState{}, Unknown: []string{}, Releases: []string{}}
-	p := Node("vps-01", "1.31.3", files(), bare, []string{password})
+	p := Node("vps-01", "1.31.3", files(), bare, cat, []string{password})
 	if p.Name != "vps-01" || !p.Reachable || !p.Changes() {
 		t.Errorf("plan = %+v", p)
 	}
@@ -76,7 +91,7 @@ func TestBareNode(t *testing.T) {
 
 // TestNothingToDo: the node holds exactly what tops would write: no file, no restart.
 func TestNothingToDo(t *testing.T) {
-	p := Node("vps-01", "1.31.3", files(), installed(), nil)
+	p := Node("vps-01", "1.31.3", files(), installed(), cat, nil)
 	if p.Changes() || len(p.Files) != 0 || len(p.Validated.Checks) != 0 {
 		t.Errorf("plan = %+v", p)
 	}
@@ -92,7 +107,7 @@ func TestUpdateRestartsItsRole(t *testing.T) {
 	f := installed()
 	edit(f, "/etc/temporal/history.env", "GOMEMLIMIT=900MiB\n")
 	f.Applied.Files["/etc/temporal/history.env"] = wire.AppliedFile{SHA256: f.Files["/etc/temporal/history.env"].SHA256} // an earlier apply wrote 900
-	p := Node("vps-01", "1.31.3", files(), f, nil)
+	p := Node("vps-01", "1.31.3", files(), f, cat, nil)
 	if len(p.Files) != 1 || p.Files[0].Action != Update || p.Files[0].Drift {
 		t.Fatalf("files = %+v", p.Files)
 	}
@@ -112,7 +127,7 @@ func TestSecretsMasked(t *testing.T) {
 	const old = "old-pass-77"
 	f := installed()
 	edit(f, "/etc/temporal/temporal.env", "# header\nTOPS_PG_PASSWORD="+old+"\n")
-	p := Node("vps-01", "1.31.3", files(), f, []string{password})
+	p := Node("vps-01", "1.31.3", files(), f, cat, []string{password})
 	d := p.Files[0].Diff
 	if strings.Contains(d, password) || strings.Contains(d, old) {
 		t.Errorf("diff shows a secret:\n%s", d)
@@ -131,7 +146,7 @@ func TestSecretsMasked(t *testing.T) {
 func TestSecretKeyAdded(t *testing.T) {
 	f := installed()
 	edit(f, "/etc/temporal/temporal.env", "# header\n")
-	d := Node("vps-01", "1.31.3", files(), f, nil).Files[0].Diff
+	d := Node("vps-01", "1.31.3", files(), f, cat, nil).Files[0].Diff
 	if !strings.Contains(d, "+TOPS_PG_PASSWORD=***\n") || strings.Contains(d, "changed") || strings.Contains(d, password) {
 		t.Errorf("diff:\n%s", d)
 	}
@@ -141,7 +156,7 @@ func TestSecretKeyAdded(t *testing.T) {
 func TestOtherFilesMasked(t *testing.T) {
 	f := installed()
 	edit(f, "/etc/temporal/history.env", "PW="+password+"\n")
-	d := Node("vps-01", "1.31.3", files(), f, []string{password, ""}).Files[0].Diff
+	d := Node("vps-01", "1.31.3", files(), f, cat, []string{password, ""}).Files[0].Diff
 	if strings.Contains(d, password) || !strings.Contains(d, "-PW=***") {
 		t.Errorf("diff:\n%s", d)
 	}
@@ -159,7 +174,7 @@ func TestModeOrOwnerOnly(t *testing.T) {
 		st := f.Files["/etc/temporal/frontend.env"]
 		change(&st)
 		f.Files["/etc/temporal/frontend.env"] = st
-		p := Node("vps-01", "1.31.3", files(), f, nil)
+		p := Node("vps-01", "1.31.3", files(), f, cat, nil)
 		if len(p.Files) != 1 || p.Files[0].Action != Update || p.Files[0].Diff != "" {
 			t.Errorf("%s: files = %+v", name, p.Files)
 		}
@@ -172,7 +187,7 @@ func TestDrift(t *testing.T) {
 	f := installed()
 	edit(f, "/etc/temporal/history.env", "GOMEMLIMIT=5000MiB # tuned by hand\n")
 	f.Files["/etc/temporal/frontend.env"] = wire.FileState{Exists: false}
-	p := Node("vps-01", "1.31.3", files(), f, nil)
+	p := Node("vps-01", "1.31.3", files(), f, cat, nil)
 	got := map[string]FileChange{}
 	for _, c := range p.Files {
 		got[c.Path] = c
@@ -191,11 +206,11 @@ func TestRoleDropped(t *testing.T) {
 	f := installed()
 	f.Applied.Roles = append(f.Applied.Roles, "worker")
 	f.Unknown = []string{"/etc/temporal/worker.env"}
-	p := Node("vps-01", "1.31.3", files(), f, nil)
+	p := Node("vps-01", "1.31.3", files(), f, cat, nil)
 	if len(p.Files) != 1 || p.Files[0] != (FileChange{Path: "/etc/temporal/worker.env", Action: Remove}) {
 		t.Errorf("files = %+v", p.Files)
 	}
-	if last := p.Roles[len(p.Roles)-1]; last != (RoleChange{Role: "worker", Action: Stop}) || !p.Changes() {
+	if last := p.Roles[len(p.Roles)-1]; !reflect.DeepEqual(last, RoleChange{Role: "worker", Action: Stop}) || !p.Changes() {
 		t.Errorf("roles = %+v", p.Roles)
 	}
 }

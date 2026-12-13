@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/2SSK/tops/internal/catalog"
 	"github.com/2SSK/tops/internal/fleet"
 	"github.com/2SSK/tops/internal/plan"
 	"github.com/2SSK/tops/internal/render"
@@ -139,7 +140,7 @@ func planEnv(ctx context.Context, env *fleet.Env, sized *capacityDocument, secre
 	if len(doc.Refusals) > 0 || sized.DB.Error != "" {
 		return doc, nil
 	}
-	inputs, err := renderEnv(env, sized.Sized, secrets)
+	inputs, c, err := renderEnv(env, sized.Sized, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +149,7 @@ func planEnv(ctx context.Context, env *fleet.Env, sized *capacityDocument, secre
 		values = append(values, v.Reveal())
 	}
 	var rejected []refusal
-	if doc.Nodes, rejected, err = planNodes(ctx, env.Cluster.Temporal.Version, inputs, values, nodes); err != nil {
+	if doc.Nodes, rejected, err = planNodes(ctx, env.Cluster.Temporal.Version, inputs, c, values, nodes); err != nil {
 		return nil, err
 	}
 	doc.Refusals = append(doc.Refusals, rejected...)
@@ -161,7 +162,7 @@ func planEnv(ctx context.Context, env *fleet.Env, sized *capacityDocument, secre
 
 // planNodes renders and plans each node, in parallel, and validates its files with the
 // spec's release where it is staged. A file the release refuses is a refusal of the plan.
-func planNodes(ctx context.Context, version string, inputs []render.NodeInput, secrets []string, nodes nodeCalls) ([]plan.NodePlan, []refusal, error) {
+func planNodes(ctx context.Context, version string, inputs []render.NodeInput, c *catalog.Catalog, secrets []string, nodes nodeCalls) ([]plan.NodePlan, []refusal, error) {
 	plans := make([]plan.NodePlan, len(inputs))
 	rejected := make([][]refusal, len(inputs))
 	g, ctx := errgroup.WithContext(ctx)
@@ -176,7 +177,7 @@ func planNodes(ctx context.Context, version string, inputs []render.NodeInput, s
 			if err != nil {
 				return err
 			}
-			plans[i] = plan.Node(in.Node, version, files, f, secrets)
+			plans[i] = plan.Node(in.Node, version, files, f, c, secrets)
 			if !slices.Contains(f.Releases, version) {
 				return nil // the node's plan says: not validated, not staged
 			}
@@ -198,22 +199,22 @@ func planNodes(ctx context.Context, version string, inputs []render.NodeInput, s
 }
 
 // renderEnv is every node's render input: the spec, the sizes, each role's merged dynamic
-// config, and the secrets.
-func renderEnv(env *fleet.Env, sizes []sizing.NodeSize, secrets fleet.Secrets) ([]render.NodeInput, error) {
+// config, and the secrets; and the catalog the plan classifies the changed keys with.
+func renderEnv(env *fleet.Env, sizes []sizing.NodeSize, secrets fleet.Secrets) ([]render.NodeInput, *catalog.Catalog, error) {
 	c, err := env.Catalog()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	layers, _, err := env.Settings(c) // check has refused a spec with problems
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dynamic := map[string]settings.File{}
 	for _, role := range spec.Roles {
 		dynamic[role] = layers.Merge(role, c)
 	}
 	e := render.Env{Name: env.Name, Cluster: env.Cluster, Sizes: sizes, Dynamic: dynamic, Secrets: secrets}
-	return e.Inputs(), nil
+	return e.Inputs(), c, nil
 }
 
 func toRefusal(err error) refusal {
@@ -363,7 +364,27 @@ func roleLine(r plan.RoleChange) string {
 	case r.Action == plan.Stop:
 		return "    - stops " + r.Role + "\n"
 	case r.Restart:
-		return "    → restarts " + r.Role + "\n"
+		return "    → restarts " + r.Role + because(r.Keys, true) + "\n"
+	case r.HotReload:
+		return "    ↻ reloads " + r.Role + ", no restart" + because(r.Keys, false) + "\n"
 	}
 	return ""
+}
+
+// because is the changed keys that decide a restart, or a reload, each with its class.
+func because(keys []plan.KeyChange, restart bool) string {
+	var why []string
+	for _, k := range keys {
+		switch {
+		case restart && k.Apply == "hot":
+		case k.Apply == "unknown":
+			why = append(why, k.Key+" is unclassified, restarting to be safe")
+		default:
+			why = append(why, k.Key+" is "+k.Apply)
+		}
+	}
+	if len(why) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(why, "; ") + ")"
 }

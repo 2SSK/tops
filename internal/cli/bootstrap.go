@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/2SSK/tops/internal/catalog"
 	"github.com/2SSK/tops/internal/datastore/postgres"
 	"github.com/2SSK/tops/internal/fleet"
 	"github.com/2SSK/tops/internal/plan"
@@ -55,18 +56,18 @@ func planBootstrap(ctx context.Context, env *fleet.Env, sized *capacityDocument,
 		return p, nil
 	}
 	p.resume = resume
-	inputs, err := renderEnv(env, sized.Sized, secrets)
+	inputs, c, err := renderEnv(env, sized.Sized, secrets)
 	if err != nil {
 		return nil, err
 	}
-	if err := p.planNodes(ctx, inputs, hellos, secrets, nodes); err != nil {
+	if err := p.planNodes(ctx, inputs, c, hellos, secrets, nodes); err != nil {
 		return nil, err
 	}
 	return p, nil
 }
 
 // planNodes renders each node, reads its facts and checks it, in parallel.
-func (p *bootstrapPlan) planNodes(ctx context.Context, inputs []render.NodeInput, hellos []wire.Hello, secrets fleet.Secrets, nodes factsCalls) error {
+func (p *bootstrapPlan) planNodes(ctx context.Context, inputs []render.NodeInput, c *catalog.Catalog, hellos []wire.Hello, secrets fleet.Secrets, nodes factsCalls) error {
 	values := make([]string, 0, len(secrets))
 	for _, v := range secrets {
 		values = append(values, v.Reveal())
@@ -86,7 +87,7 @@ func (p *bootstrapPlan) planNodes(ctx context.Context, inputs []render.NodeInput
 				return err
 			}
 			n := p.env.Cluster.Nodes[i]
-			p.nodes[i] = plan.Node(in.Node, p.env.Cluster.Temporal.Version, files, f, values)
+			p.nodes[i] = plan.Node(in.Node, p.env.Cluster.Temporal.Version, files, f, c, values)
 			p.nodes[i].Validated.Checks = nil // "not staged": bootstrap stages, then validates
 			p.run[i] = rollout.Node{Node: n, Arch: hellos[i].Arch, Files: files, Facts: f}
 			warnings[i], refused[i] = rollout.CheckNode(n, hellos[i], f.Units, p.resume)
