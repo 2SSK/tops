@@ -1042,9 +1042,11 @@ clean.
 
 **Learn first.** PRD "Safety"; TRD "Persistence identity"; app-flow refusal index.
 
-**Build.** `internal/safety`: immutables, store identity (`postgres.host/port`), version via apply, unknown
-member, node too small, headroom, DB budget, node stopped, last role instance, no TTY, `--force` with `-y`.
-Each returns `nil` or a `*term.UserError` with what/why/fix.
+**Build.** `internal/safety`: immutables, store identity (`postgres.host/port`), version via apply, last role
+instance, `--force` with `-y`. Each returns `nil` or a `*term.UserError` with what/why/fix. The rules that are
+already pure stay where their inputs are: node too small, headroom and DB budget in `sizing`, unknown member
+and rings in `gate`, no TTY in `cli`. A node's address is not an immutable of its own: the old address still in
+a ring is an unknown member. Node stopped comes with `node remove` (T6.6).
 
 **Verify.** `go test -race -cover ./internal/safety/...` (>= 90%; boundary rows exactly at each limit).
 
