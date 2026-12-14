@@ -1079,7 +1079,11 @@ built in T2.6; this step adds `hotReload` and `keys` per role and the page's rea
 **Learn first.** App-flow `apply`, `restart`, journeys 3 and 4; SRE book, release engineering:
 https://sre.google/sre-book/release-engineering/
 
-**Build.** `internal/rollout` apply (lock first, plan under the lock, stage parallel, hot parallel,
+**Build.** First `plan` reads the running cluster and runs the T4.1 rules: the identity through the first
+frontend that answers, the store's `cluster_metadata_info` (name and decoded id) through the spec's address,
+each node's release from its `current` link; once tops started a role, an identity or store it cannot read
+is `unhealthy.unreachable` (exit 5), and rollback is how a broken apply is undone. Then
+`internal/rollout` apply (lock first, plan under the lock, stage parallel, hot parallel,
 restart/start/stop role-major with gates); `tops apply [--node] [--force]`, `tops restart <role>|--all`. Run
 the lab check of every `hot` class entry (`lab: pending`), record the result as its evidence, and turn on the
 test that fails on any `pending` left.
@@ -1150,7 +1154,7 @@ check `git diff --numstat`.
 | Lock refuses a second run; fencing              | e2e: two applies, one `lock.held`; a run past its lease gets `lock.lost`                                                                    |
 | Drift                                           | edit a rendered file on vps-02; `tops -e lab drift; test $? -eq 2`; `tops -e lab apply -y`; `tops -e lab drift; test $? -eq 0`              |
 | Promote                                         | `tops promote lab staging -y && tops diff lab staging; test $? -eq 0` (fixture fleet)                                                       |
-| Store identity                                  | `postgres.host: 10.80.0.21` in a temp env: `tops -e bad plan --json \| jq -e '.refusals[0].code == "refused.store_identity"'`               |
+| Store identity                                  | e2e `TestPlanStoreIdentity`: an empty PostgreSQL at 10.80.0.22, `postgres.host: 10.80.0.22`: `plan --json` exit 3, `refused.store_identity` |
 
 # T5: look (v0.5.0)
 

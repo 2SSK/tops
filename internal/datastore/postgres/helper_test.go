@@ -12,12 +12,13 @@ import (
 	"maps"
 	"net"
 	"os/exec"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	persistencespb "go.temporal.io/server/api/persistence/v1"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/2SSK/tops/internal/secret"
 	"github.com/2SSK/tops/internal/sizing"
@@ -150,6 +151,24 @@ const metadataTable = `CREATE TABLE cluster_metadata_info (
 	version BIGINT NOT NULL,
 	PRIMARY KEY (metadata_partition, cluster_name))`
 
+// insertCluster writes the row Temporal writes when cluster name with id first starts.
+func insertCluster(t *testing.T, c Config, name, id string) {
+	t.Helper()
+	data, err := proto.Marshal(&persistencespb.ClusterMetadata{ClusterName: name, ClusterId: id, HistoryShardCount: 512})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Database = Persistence
+	conn, err := open(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(t.Context()) }()
+	if _, err := conn.Exec(t.Context(), "INSERT INTO cluster_metadata_info VALUES (1, $1, $2, 'Proto3', 1)", name, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // read checks the store as c reads it against want.
 func read(t *testing.T, c Config, step string, want Store) {
 	t.Helper()
@@ -157,7 +176,7 @@ func read(t *testing.T, c Config, step string, want Store) {
 	if err != nil {
 		t.Fatalf("%s: %v", step, err)
 	}
-	if s.Host != want.Host || s.User != want.User || s.CanCreate != want.CanCreate || !maps.Equal(s.Owners, want.Owners) || !slices.Equal(s.Clusters, want.Clusters) {
+	if s.Host != want.Host || s.User != want.User || s.CanCreate != want.CanCreate || !maps.Equal(s.Owners, want.Owners) || !maps.Equal(s.Clusters, want.Clusters) {
 		t.Fatalf("%s: %+v, want %+v", step, s, want)
 	}
 }
@@ -175,8 +194,10 @@ func TestHelperStore(t *testing.T) {
 	both := map[string]string{Persistence: "temporal", Visibility: "other"}
 	read(t, c, "schema, no cluster yet", Store{Host: "vps-pg", User: "temporal", CanCreate: true, Owners: both})
 
-	run(t, c, Persistence, "INSERT INTO cluster_metadata_info VALUES (1, 'tops-e2e', '', 'Proto3', 1), (1, 'b-other', '', 'Proto3', 1)")
-	read(t, c, "two clusters", Store{Host: "vps-pg", User: "temporal", CanCreate: true, Owners: both, Clusters: []string{"b-other", "tops-e2e"}})
+	insertCluster(t, c, "tops-e2e", "bcc386f8-0d1e-4c3a-9b52-6f0e2a7d1c44")
+	insertCluster(t, c, "b-other", "0a1b2c3d-0000-4000-8000-000000000000")
+	read(t, c, "two clusters", Store{Host: "vps-pg", User: "temporal", CanCreate: true, Owners: both,
+		Clusters: map[string]string{"b-other": "0a1b2c3d-0000-4000-8000-000000000000", "tops-e2e": "bcc386f8-0d1e-4c3a-9b52-6f0e2a7d1c44"}})
 
 	// A role without CREATEDB that does not own temporal: its clusters are not read.
 	other := c

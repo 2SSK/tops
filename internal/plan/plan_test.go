@@ -214,3 +214,16 @@ func TestRoleDropped(t *testing.T) {
 		t.Errorf("roles = %+v", p.Roles)
 	}
 }
+
+// TestVersion: the release a node runs is its current link's last element; a node never
+// staged runs none.
+func TestVersion(t *testing.T) {
+	f := installed()
+	f.Current = "/opt/temporal/releases/1.31.2"
+	if v := Node("vps-01", "1.31.3", files(), f, cat, nil).Version; v != (Version{Live: "1.31.2", Spec: "1.31.3"}) {
+		t.Errorf("version = %+v", v)
+	}
+	if v := Node("vps-01", "1.31.3", files(), installed(), cat, nil).Version; v != (Version{Spec: "1.31.3"}) {
+		t.Errorf("never staged: %+v", v)
+	}
+}

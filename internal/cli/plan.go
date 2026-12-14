@@ -104,7 +104,9 @@ func planOnNodes(cmd *cobra.Command, opts *Options, env *fleet.Env) (*planDocume
 	if err != nil {
 		return nil, err
 	}
-	return planEnv(cmd.Context(), env, sized, secrets, c)
+	reader := frontendReader(env, c)
+	defer func() { _ = reader.Close() }()
+	return planEnv(cmd.Context(), env, sized, secrets, c, liveReader{env: env, secrets: secrets, c: c, reader: reader})
 }
 
 // checkedSpec is what a command that changes or plans the cluster needs before it dials a
@@ -128,9 +130,10 @@ func checkedSpec(ctx context.Context, env *fleet.Env) (fleet.Secrets, sizing.Con
 	return secrets, consts, nil
 }
 
-// planEnv renders every node and plans it against its facts. A sizing refusal plans
-// nothing: there are no sizes to render the refused node's files from.
-func planEnv(ctx context.Context, env *fleet.Env, sized *capacityDocument, secrets fleet.Secrets, nodes nodeCalls) (*planDocument, error) {
+// planEnv renders every node and plans it against its facts, then checks the safety rules
+// against the running cluster. A sizing refusal plans nothing: there are no sizes to render
+// the refused node's files from.
+func planEnv(ctx context.Context, env *fleet.Env, sized *capacityDocument, secrets fleet.Secrets, nodes nodeCalls, live liveCalls) (*planDocument, error) {
 	doc := &planDocument{
 		Kind: "Plan", TopsVersion: Version, Env: env.Name, Cluster: env.Cluster.Cluster, Nodes: []plan.NodePlan{}, Refusals: []refusal{}, capacity: sized,
 	}
@@ -144,20 +147,30 @@ func planEnv(ctx context.Context, env *fleet.Env, sized *capacityDocument, secre
 	if err != nil {
 		return nil, err
 	}
-	values := make([]string, 0, len(secrets))
-	for _, v := range secrets {
-		values = append(values, v.Reveal())
-	}
+
 	var rejected []refusal
-	if doc.Nodes, rejected, err = planNodes(ctx, env.Cluster.Temporal.Version, inputs, c, values, nodes); err != nil {
+	if doc.Nodes, rejected, err = planNodes(ctx, env.Cluster.Temporal.Version, inputs, c, revealed(secrets), nodes); err != nil {
 		return nil, err
 	}
-	doc.Refusals = append(doc.Refusals, rejected...)
+	refused, err := checkLive(ctx, env, doc.Nodes, live)
+	if err != nil {
+		return nil, err
+	}
+	doc.Refusals = append(doc.Refusals, slices.Concat(rejected, refused)...)
 	for _, n := range doc.Nodes {
 		doc.Changes = doc.Changes || n.Changes()
 		doc.Drift = doc.Drift || slices.ContainsFunc(n.Files, func(f plan.FileChange) bool { return f.Drift })
 	}
 	return doc, nil
+}
+
+// revealed is the values of secrets: what no diff may show.
+func revealed(secrets fleet.Secrets) []string {
+	values := make([]string, 0, len(secrets))
+	for _, v := range secrets {
+		values = append(values, v.Reveal())
+	}
+	return values
 }
 
 // planNodes renders and plans each node, in parallel, and validates its files with the

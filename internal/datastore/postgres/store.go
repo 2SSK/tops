@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	persistencespb "go.temporal.io/server/api/persistence/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // Persistence and Visisbility are the datbases Temporal runs on, as server.yaml names them.
@@ -21,14 +23,14 @@ type Store struct {
 	User      string            // the spec's: tops reads as it, the schema tool and Temporal run as it
 	CanCreate bool              // User may create databases: CREATEDB, or superuser
 	Owners    map[string]string // Persistence and Visibility, those that exist: database -> owning role
-	Clusters  []string          // the clusters cluster_metadata_info names, sorted; none until Temporal first starts
+	Clusters  map[string]string // cluster_metadata_info: each cluster's id by its name; none until Temporal first starts
 }
 
 const (
 	createQuery  = `SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = current_user`
 	ownersQuery  = `SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname = ANY($1)`
 	tableQuery   = `SELECT to_regclass('cluster_metadata_info') IS NOT NULL`
-	clusterQuery = `SELECT cluster_name FROM cluster_metadata_info ORDER BY cluster_name`
+	clusterQuery = `SELECT cluster_name, data, data_encoding FROM cluster_metadata_info`
 )
 
 // Read reads, through the admin database, whether the user may create databases and who
@@ -61,8 +63,9 @@ func Read(ctx context.Context, c Config) (Store, error) {
 	return s, nil
 }
 
-// clusters is the cluster Persistence records: none while its schema is not set up.
-func clusters(ctx context.Context, c Config) ([]string, error) {
+// clusters is the cluster Persistence records, each one's id by its name: none while its
+// schema is not set up.
+func clusters(ctx context.Context, c Config) (map[string]string, error) {
 	c.Database = Persistence
 	conn, err := open(ctx, c)
 	if err != nil {
@@ -80,11 +83,30 @@ func clusters(ctx context.Context, c Config) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read cluster_metadata_info on %s: %w", c.Host, err)
 	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	ids := map[string]string{}
+	var name, encoding string
+	var data []byte
+	if _, err := pgx.ForEachRow(rows, []any{&name, &data, &encoding}, func() error {
+		id, err := clusterID(data, encoding)
+		ids[name] = id
+		return err
+	}); err != nil {
 		return nil, fmt.Errorf("read cluster_metadata_info on %s: %w", c.Host, err)
 	}
-	return names, nil
+	return ids, nil
+}
+
+// clusterID is the cluster id in a cluster_metadata_info row's data: a ClusterMetadata,
+// which Temporal writes as Proto3 (common/persistence/serialization).
+func clusterID(data []byte, encoding string) (string, error) {
+	if encoding != "Proto3" {
+		return "", fmt.Errorf("data encoded as %q, want Proto3", encoding)
+	}
+	var m persistencespb.ClusterMetadata
+	if err := proto.Unmarshal(data, &m); err != nil {
+		return "", fmt.Errorf("decode cluster metadata: %w", err)
+	}
+	return m.GetClusterId(), nil
 }
 
 const (

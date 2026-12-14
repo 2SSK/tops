@@ -15,7 +15,7 @@ import (
 func TestPlanValidates(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
 	ff := &fakeNodes{answer: applied(env)}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, ff)
+	d, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func checkRoleFiles(t *testing.T, node string, r wire.RoleFiles) {
 func TestPlanNotStagedNotValidated(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
 	ff := &fakeNodes{answer: bare}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, ff)
+	d, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestPlanRenderRejected(t *testing.T) {
 		}
 		return wire.ValidateResult{Rejected: []wire.Rejection{}}
 	}}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, ff)
+	d, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestPlanUnitRejected(t *testing.T) {
 		}
 		return wire.ValidateResult{Rejected: []wire.Rejection{}}
 	}}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, ff)
+	d, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestPlanUnitRejected(t *testing.T) {
 func TestPlanValidateFails(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
 	ff := &fakeNodes{answer: applied(env), vErr: &term.UserError{Code: "helper.failed", What: "validate on vps-02 failed"}}
-	if _, err := planEnv(t.Context(), env, sized, labSecrets, ff); err == nil || !strings.Contains(err.Error(), "validate on vps-02") {
+	if _, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive()); err == nil || !strings.Contains(err.Error(), "validate on vps-02") {
 		t.Errorf("err = %v", err)
 	}
 }

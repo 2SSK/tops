@@ -36,8 +36,8 @@ func TestCheckStore(t *testing.T) {
 		why    string
 	}{
 		{name: "empty", store: func(*postgres.Store) {}},
-		{name: "this cluster", store: func(s *postgres.Store) { s.Clusters = []string{"tops-e2e"} }, resume: true},
-		{name: "another cluster", store: func(s *postgres.Store) { s.Clusters = []string{"tops-e2e", "tscale-lab"} },
+		{name: "this cluster", store: func(s *postgres.Store) { s.Clusters = map[string]string{"tops-e2e": "bcc3"} }, resume: true},
+		{name: "another cluster", store: func(s *postgres.Store) { s.Clusters = map[string]string{"tops-e2e": "bcc3", "tscale-lab": "77aa"} },
 			code: "refused.datastore_in_use", why: "vps-pg holds cluster tscale-lab"},
 		{name: "may not create", store: func(s *postgres.Store) { s.CanCreate = false },
 			code: "refused.datastore_access", why: "vps-pg has no database temporal_visibility, and temporal may not create one"},

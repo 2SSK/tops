@@ -66,6 +66,13 @@ type KeyChange struct {
 	Apply string `json:"apply"`
 }
 
+// Version is the Temporal release a node runs, as it s current link names it ("" before the
+// first stage), and the one the spec wants.
+type Version struct {
+	Live string `json:"live"`
+	Spec string `json:"spec"`
+}
+
 // Validated says whether the target Temporal checked the rendered files on this node.
 type Validated struct {
 	OK      bool     `json:"ok"`
@@ -77,6 +84,7 @@ type Validated struct {
 type NodePlan struct {
 	Name      string       `json:"name"`
 	Reachable bool         `json:"reachable"`
+	Version   Version      `json:"version"`
 	Roles     []RoleChange `json:"roles"`
 	Files     []FileChange `json:"files"`
 	Validated Validated    `json:"validated"`
@@ -159,9 +167,13 @@ func Node(name, version string, files render.FileSet, facts wire.Facts, c *catal
 	p := NodePlan{
 		Name:      name,
 		Reachable: true,
+		Version:   Version{Spec: version},
 		Roles:     []RoleChange{},
 		Files:     []FileChange{},
 		Validated: validated(version, facts.Releases),
+	}
+	if facts.Current != "" {
+		p.Version.Live = path.Base(facts.Current)
 	}
 	keys := map[string][]KeyChange{}
 	for _, f := range files {

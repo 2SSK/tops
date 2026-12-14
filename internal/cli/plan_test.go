@@ -137,7 +137,7 @@ func shaOf(s string) string {
 func TestPlanBareNodes(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
 	ff := &fakeNodes{answer: bare}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, ff)
+	d, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestPlanBareNodes(t *testing.T) {
 // TestPlanPageBare: the human plan of bare nodes, as app-flow "plan" draws it.
 func TestPlanPageBare(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
-	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: bare})
+	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: bare}, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestPlanPageBare(t *testing.T) {
 // TestPlanNothingToDo: nodes holding exactly what tops renders: no change, exit 0.
 func TestPlanNothingToDo(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
-	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: applied(env)})
+	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: applied(env)}, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func editedPlan(t *testing.T) *planDocument {
 		}
 		return f
 	}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: answer})
+	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: answer}, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestPlanShowsNoSecret(t *testing.T) {
 func TestPlanNodeTooSmall(t *testing.T) {
 	env, sized := sizedLab(t, []wire.Hello{hello(1280, 1.5), hello(1280, 1.5), hello(200, 1)}, limitsOf(vpsPG, nil))
 	ff := &fakeNodes{answer: bare}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, ff)
+	d, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestPlanNodeTooSmall(t *testing.T) {
 // stops there, exit 5.
 func TestPlanStoreUnreachable(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(sizing.DBLimits{}, errors.New("cannot reach 10.80.0.20:5432 on vps-01")))
-	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: bare})
+	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: bare}, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestPlanStoreUnreachable(t *testing.T) {
 func TestPlanFactsFails(t *testing.T) {
 	env, sized := sizedLab(t, labHellos, limitsOf(vpsPG, nil))
 	ff := &fakeNodes{err: &term.UserError{Code: "helper.failed", What: "facts on vps-02 failed"}}
-	if _, err := planEnv(t.Context(), env, sized, labSecrets, ff); err == nil || !strings.Contains(err.Error(), "facts on vps-02") {
+	if _, err := planEnv(t.Context(), env, sized, labSecrets, ff, labLive()); err == nil || !strings.Contains(err.Error(), "facts on vps-02") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -371,7 +371,7 @@ func TestPlanKeyClasses(t *testing.T) {
 		f.Applied.Files[path] = wire.AppliedFile{SHA256: shaOf(content)}
 		return f
 	}
-	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: answer})
+	d, err := planEnv(t.Context(), env, sized, labSecrets, &fakeNodes{answer: answer}, labLive())
 	if err != nil {
 		t.Fatal(err)
 	}

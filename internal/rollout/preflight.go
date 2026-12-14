@@ -4,6 +4,7 @@ package rollout
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,7 +22,7 @@ const supportedOS = "ubuntu 24.04"
 // whose databases the spec's user cannot create or does not own. resume says the store holds
 // / this cluster already: an earlier bootstrap got as far as starting Temporal.
 func CheckStore(cluster string, s postgres.Store) (resume bool, err error) {
-	for _, c := range s.Clusters {
+	for _, c := range slices.Sorted(maps.Keys(s.Clusters)) {
 		if c != cluster {
 			return false, &term.UserError{
 				Code: "refused.datastore_in_use",
@@ -50,7 +51,8 @@ func CheckStore(cluster string, s postgres.Store) (resume bool, err error) {
 			}
 		}
 	}
-	return slices.Contains(s.Clusters, cluster), nil
+	_, resume = s.Clusters[cluster]
+	return resume, nil
 }
 
 // CheckNode refuses a node bootstrap must not start on: an OS other than Ubuntu 24.04, a

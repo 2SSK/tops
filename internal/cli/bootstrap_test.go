@@ -102,7 +102,7 @@ func TestBootstrapPlanResume(t *testing.T) {
 		return f
 	}
 	store := emptyStore
-	store.Owners, store.Clusters = map[string]string{postgres.Persistence: "temporal", postgres.Visibility: "temporal"}, []string{"tops-e2e"}
+	store.Owners, store.Clusters = map[string]string{postgres.Persistence: "temporal", postgres.Visibility: "temporal"}, map[string]string{"tops-e2e": "bcc3"}
 	p := planLab(t, hellos, store, &fakeNodes{answer: running})
 	if !p.resume || len(p.refusals) != 0 {
 		t.Fatalf("resume %v, refusals %+v", p.resume, p.refusals)
@@ -120,7 +120,7 @@ func TestBootstrapPlanResume(t *testing.T) {
 // is read or planned; the page says only that, and the exit is 3.
 func TestBootstrapPlanStoreRefused(t *testing.T) {
 	store := emptyStore
-	store.Clusters = []string{"prod"}
+	store.Clusters = map[string]string{"prod": "0d0d"}
 	ff := &fakeNodes{answer: bare}
 	p := planLab(t, bootHellos(), store, ff)
 	if len(p.refusals) != 1 || p.refusals[0].Code != "refused.datastore_in_use" || len(p.nodes) != 0 || len(ff.asked) != 0 {
