@@ -26,6 +26,7 @@ type fake struct {
 	calls    []string
 	stages   map[string]wire.Stage
 	writes   map[string]wire.Write
+	wrote    []string // "<node>: <path> ... -<removed path>", each write in order
 	records  map[string]wire.History
 	rejected map[string]wire.Rejection
 	fail     map[string]error
@@ -65,14 +66,20 @@ func (c *fake) Validate(_ context.Context, i int, _ wire.Validate) (wire.Validat
 }
 
 func (c *fake) Write(_ context.Context, i int, w wire.Write) (wire.WriteResult, error) {
-	res := wire.WriteResult{Written: []string{}}
+	res := wire.WriteResult{Written: []string{}, Removed: w.Remove}
 	c.mu.Lock()
 	c.writes[c.names[i]] = w
+	wrote := c.names[i] + ":"
 	for _, f := range w.Files {
+		wrote += " " + f.Path
 		if !c.same[f.Path] {
 			res.Written = append(res.Written, f.Path)
 		}
 	}
+	for _, path := range w.Remove {
+		wrote += " -" + path
+	}
+	c.wrote = append(c.wrote, wrote)
 	c.mu.Unlock()
 	return res, c.called("write " + c.names[i])
 }
