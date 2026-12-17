@@ -13,6 +13,7 @@ import (
 	"github.com/2SSK/tops/internal/fleet"
 	"github.com/2SSK/tops/internal/plan"
 	"github.com/2SSK/tops/internal/render"
+	"github.com/2SSK/tops/internal/rollout"
 	"github.com/2SSK/tops/internal/settings"
 	"github.com/2SSK/tops/internal/sizing"
 	"github.com/2SSK/tops/internal/spec"
@@ -33,6 +34,7 @@ type planDocument struct {
 	Nodes       []plan.NodePlan `json:"nodes"`
 	Refusals    []refusal       `json:"refusals"`
 	capacity    *capacityDocument
+	targets     []rollout.Target // what apply needs of each node, in spec order
 }
 
 // refusal is one reason apply would not start.
@@ -149,19 +151,29 @@ func planEnv(ctx context.Context, env *fleet.Env, sized *capacityDocument, secre
 	}
 
 	var rejected []refusal
-	if doc.Nodes, rejected, err = planNodes(ctx, env.Cluster.Temporal.Version, inputs, c, revealed(secrets), nodes); err != nil {
+	if doc.targets, rejected, err = planNodes(ctx, env, inputs, c, revealed(secrets), nodes); err != nil {
 		return nil, err
+	}
+	for _, t := range doc.targets {
+		doc.Nodes = append(doc.Nodes, t.Plan)
 	}
 	refused, err := checkLive(ctx, env, doc.Nodes, live)
 	if err != nil {
 		return nil, err
 	}
 	doc.Refusals = append(doc.Refusals, slices.Concat(rejected, refused)...)
-	for _, n := range doc.Nodes {
-		doc.Changes = doc.Changes || n.Changes()
-		doc.Drift = doc.Drift || slices.ContainsFunc(n.Files, func(f plan.FileChange) bool { return f.Drift })
-	}
+	doc.pending()
 	return doc, nil
+}
+
+// pending sets whether the plan's nodes change, and whether any drifted.
+func (d *planDocument) pending() {
+	d.Changes = slices.ContainsFunc(d.Nodes, plan.NodePlan.Changes)
+	d.Drift = slices.ContainsFunc(d.Nodes, func(n plan.NodePlan) bool {
+		return slices.ContainsFunc(n.Files, func(f plan.FileChange) bool {
+			return f.Drift
+		})
+	})
 }
 
 // revealed is the values of secrets: what no diff may show.
@@ -175,8 +187,9 @@ func revealed(secrets fleet.Secrets) []string {
 
 // planNodes renders and plans each node, in parallel, and validates its files with the
 // spec's release where it is staged. A file the release refuses is a refusal of the plan.
-func planNodes(ctx context.Context, version string, inputs []render.NodeInput, c *catalog.Catalog, secrets []string, nodes nodeCalls) ([]plan.NodePlan, []refusal, error) {
-	plans := make([]plan.NodePlan, len(inputs))
+func planNodes(ctx context.Context, env *fleet.Env, inputs []render.NodeInput, c *catalog.Catalog, secrets []string, nodes nodeCalls) ([]rollout.Target, []refusal, error) {
+	version := env.Cluster.Temporal.Version
+	targets := make([]rollout.Target, len(inputs))
 	rejected := make([][]refusal, len(inputs))
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(8)
@@ -190,7 +203,15 @@ func planNodes(ctx context.Context, version string, inputs []render.NodeInput, c
 			if err != nil {
 				return err
 			}
-			plans[i] = plan.Node(in.Node, version, files, f, c, secrets)
+			targets[i] = rollout.Target{
+				Node: rollout.Node{
+					Node:  env.Cluster.Nodes[i],
+					Files: files,
+					Facts: f,
+				},
+				Index: i,
+				Plan:  plan.Node(in.Node, version, files, f, c, secrets),
+			}
 			if !slices.Contains(f.Releases, version) {
 				return nil // the node's plan says: not validated, not staged
 			}
@@ -198,7 +219,7 @@ func planNodes(ctx context.Context, version string, inputs []render.NodeInput, c
 			if err != nil {
 				return err
 			}
-			plans[i].Validated.OK = len(r.Rejected) == 0
+			targets[i].Plan.Validated.OK = len(r.Rejected) == 0
 			for _, rej := range r.Rejected {
 				rejected[i] = append(rejected[i], toRefusal(plan.Rejected(in.Node, version, rej)))
 			}
@@ -208,7 +229,7 @@ func planNodes(ctx context.Context, version string, inputs []render.NodeInput, c
 	if err := g.Wait(); err != nil {
 		return nil, nil, err
 	}
-	return plans, slices.Concat(rejected...), nil
+	return targets, slices.Concat(rejected...), nil
 }
 
 // renderEnv is every node's render input: the spec, the sizes, each role's merged dynamic
@@ -238,25 +259,55 @@ func toRefusal(err error) refusal {
 	return refusal{Code: "unexpected", What: err.Error()}
 }
 
-// exit is the command's result after the plan is out: a refusal (3), an unreadable store (5),
-// changes or drift pending (2), else nothing to do (0). The page already showed why.
+// exit is the command's result after the plan is out: refused's, changes or drift pending
+// (2), else nothing to do (0).
 func (d *planDocument) exit() error {
-	if err := d.capacity.exit(); err != nil {
+	if err := d.refused(); err != nil {
 		return err
 	}
-	if len(d.Refusals) > 0 { // the release refused a rendered file
-		r := d.Refusals[0]
-		return &term.Reported{Err: &term.UserError{Code: r.Code, What: r.What, Why: r.Why, Fix: r.Fix}}
-	}
 	if d.Changes || d.Drift {
-		return &term.Reported{Err: &term.UserError{Code: "pending.changes", What: "apply would change " + d.Env}}
+		return &term.Reported{
+			Err: &term.UserError{
+				Code: "pending.changes",
+				What: "apply would change " + d.Env,
+			},
+		}
 	}
 	return nil
 }
 
-// planPage is the human output (app-flow "plan"): per node and role, each file and what
-// happens to the role, then a summary.
+// refused is why apply would not start: a refusal (3) or an unreadable store (5), or nil. The
+// page already showed it.
+func (d *planDocument) refused() error {
+	if err := d.capacity.exit(); err != nil {
+		return err
+	}
+	if len(d.Refusals) > 0 {
+		r := d.Refusals[0]
+		return &term.Reported{
+			Err: &term.UserError{
+				Code: r.Code,
+				What: r.What,
+				Why:  r.Why,
+				Fix:  r.Fix,
+			},
+		}
+	}
+	return nil
+}
+
+// planPage is the human output (app-flow "plan"): the plan, then the command that applies it.
 func planPage(d *planDocument, st term.Style) string {
+	page := changesPage(d, st)
+	if len(d.Refusals) == 0 && (d.Changes || d.Drift) {
+		page += "apply with: tops -e " + d.Env + " apply\n"
+	}
+	return page
+}
+
+// changesPage is the plan as plan and apply show it: per node and role, each file and what
+// happens to the role, then what it counts.
+func changesPage(d *planDocument, st term.Style) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s (%s)  plan for %d nodes%s\n", d.Env, d.Cluster, len(d.Nodes), validatedOn(d.Nodes))
 	for _, r := range d.Refusals {
@@ -285,7 +336,7 @@ func validatedOn(nodes []plan.NodePlan) string {
 	return fmt.Sprintf(" · validated on %d of %d nodes", ok, len(nodes))
 }
 
-// summary is the plan's last lines: what it counts, and the command that applies it.
+// summary is what the plan counts, or why there is nothing to count.
 func (d *planDocument) summary() string {
 	switch {
 	case len(d.Nodes) > 0 && len(d.Refusals) > 0:
@@ -304,7 +355,7 @@ func (d *planDocument) summary() string {
 		restarts += countOf(n.Roles, func(r plan.RoleChange) bool { return r.Restart })
 		drift += countOf(n.Files, func(f plan.FileChange) bool { return f.Drift })
 	}
-	return fmt.Sprintf("\n%d nodes change · %d restarts · %d drift\napply with: tops -e %s apply\n", changing, restarts, drift, d.Env)
+	return fmt.Sprintf("\n%d nodes change · %d restarts · %d drift\n", changing, restarts, drift)
 }
 
 // countOf is how many of s match.

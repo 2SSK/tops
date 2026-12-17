@@ -449,6 +449,8 @@ Lock: yes. Nodes: Connect. Journey 3 has the full sequence.
 | Gate before fails after earlier steps | `rollout.gate_failed`; nothing further touched | 1 |
 | Role not back in time                | `rollout.role_unhealthy`; journal tail; rollback hint | 1 |
 | `--force` with `-y`                  | `refused.force_with_yes`                    | 3    |
+| `--force` without `--node`, or a node the spec has not | `usage.invalid`           | 4    |
+| The plan starts or stops a role (until T6.4) | `refused.role_change`               | 3    |
 | Lease lost                           | `lock.lost`                                 | 1    |
 
 ```

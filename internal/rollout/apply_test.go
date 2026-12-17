@@ -24,6 +24,8 @@ func (c *fake) Before(_ context.Context, role, node string) ([]string, error) {
 var (
 	unit         = render.UnitPath
 	frontendDC   = render.DynamicConfigPath("frontend")
+	frontendConf = render.ConfigPath("frontend")
+	workerConf   = render.ConfigPath("worker")
 	historyConf  = render.ConfigPath("history")
 	matchingConf = render.ConfigPath("matching")
 	stray        = "/etc/temporal/old.yaml"
@@ -110,23 +112,23 @@ func summary(steps []Step) []string {
 	return out
 }
 
-// TestApplyOrder: role-major, each node in spec order: history on vps-01 then vps-02, then
-// matching; the hot write on vps-03 first of all, before any restart.
+// TestApplyOrder: role-major in a rollout's order, not bootstrap's: history on vps-01 then
+// vps-02, then matching, then frontend, then worker; the hot write on vps-03 first of all.
 func TestApplyOrder(t *testing.T) {
 	c := newCluster("vps-01", "vps-02", "vps-03")
 	_, err := applyOn(c,
-		target("vps-01", []string{"history", "matching"}, nil, historyConf, matchingConf),
+		target("vps-01", []string{"frontend", "history", "matching", "worker"}, nil, frontendConf, historyConf, matchingConf, workerConf),
 		target("vps-02", []string{"history"}, nil, historyConf),
 		target("vps-03", nil, []string{"frontend"}, frontendDC),
 	).Run(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := slices.Concat([]string{"write vps-03"}, restartOf("history", "vps-01"), restartOf("history", "vps-02"), restartOf("matching", "vps-01"))
+	want := slices.Concat([]string{"write vps-03"}, restartOf("history", "vps-01"), restartOf("history", "vps-02"), restartOf("matching", "vps-01"), restartOf("frontend", "vps-01"), restartOf("worker", "vps-01"))
 	if got := c.calls[:len(want)]; !slices.Equal(got, want) {
 		t.Errorf("calls:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	wrote := []string{"vps-03: " + frontendDC, "vps-01: " + historyConf, "vps-02: " + historyConf, "vps-01: " + matchingConf}
+	wrote := []string{"vps-03: " + frontendDC, "vps-01: " + historyConf, "vps-02: " + historyConf, "vps-01: " + matchingConf, "vps-01: " + frontendConf, "vps-01: " + workerConf}
 	if !slices.Equal(c.wrote, wrote) {
 		t.Errorf("writes %q, want each role's own file as it restarts", c.wrote)
 	}
@@ -141,7 +143,7 @@ func TestApplySharedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := slices.Concat([]string{"write vps-03"}, restartOf("frontend", "vps-03"), []string{"before matching vps-03", "restart temporal@matching.service vps-03", "gate matching vps-03", "history vps-03"})
+	want := slices.Concat([]string{"write vps-03"}, restartOf("matching", "vps-03"), []string{"before frontend vps-03", "restart temporal@frontend.service vps-03", "gate frontend vps-03", "history vps-03"})
 	if !slices.Equal(c.calls, want) {
 		t.Errorf("calls:\n%s\nwant\n%s", strings.Join(c.calls, "\n"), strings.Join(want, "\n"))
 	}
@@ -184,7 +186,7 @@ func TestApplyRecords(t *testing.T) {
 			{Path: unit, Action: wire.ChangeUpdate, Effect: string(render.RestartAll), BeforeSHA256: "old " + unit, AfterSHA256: sha([]byte("[Unit]\n"))},
 			{Path: stray, Action: wire.ChangeRemove},
 		},
-		Restarted: []string{"frontend", "matching"}, Started: []string{}, Stopped: []string{}}
+		Restarted: []string{"matching", "frontend"}, Started: []string{}, Stopped: []string{}}
 	if !reflect.DeepEqual(h, want) {
 		t.Errorf("record\n%+v\nwant\n%+v", h, want)
 	}

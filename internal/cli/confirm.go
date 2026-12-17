@@ -19,6 +19,18 @@ func confirm(ctx context.Context, opts *Options, yes bool, in io.Reader, out io.
 	if yes {
 		return nil
 	}
+	return ask(ctx, opts, in, out, question+" [y/N] ", "y", not, "add -y")
+}
+
+// confirmForce asks for the name of the node --force touches without its gate: what only a
+// person can type, so nothing answers it for them.
+func confirmForce(ctx context.Context, opts *Options, in io.Reader, out io.Writer, node, not string) error {
+	return ask(ctx, opts, in, out, "--force: type the node name to skip its safety check: ", node, not, "run it on a terminal, without --json")
+}
+
+// ask writes prompt on out and reads the answer from in: anything but want refuses with not
+// as its what. With nobody to answer it refuses at once, and noTTY is the fix.
+func ask(ctx context.Context, opts *Options, in io.Reader, out io.Writer, prompt, want, not, noTTY string) error {
 	if opts.JSON || !opts.Interactive {
 		why := "no terminal and no -y"
 		if opts.JSON {
@@ -28,10 +40,10 @@ func confirm(ctx context.Context, opts *Options, yes bool, in io.Reader, out io.
 			Code: "refused.no_tty",
 			What: not + " without confirmation",
 			Why:  why,
-			Fix:  "add -y",
+			Fix:  noTTY,
 		}
 	}
-	if _, err := fmt.Fprintf(out, "%s [y/N] ", question); err != nil {
+	if _, err := io.WriteString(out, prompt); err != nil {
 		return err
 	}
 	answer, err := readLine(ctx, in)
@@ -39,12 +51,12 @@ func confirm(ctx context.Context, opts *Options, yes bool, in io.Reader, out io.
 		_, _ = fmt.Fprintln(out) // end the question's line before the error
 		return err
 	}
-	if strings.TrimSpace(answer) != "y" {
+	if strings.TrimSpace(answer) != want {
 		return &term.UserError{
 			Code: "refused.not_confirmed",
 			What: not,
-			Why:  "the answer was not y",
-			Fix:  "nothing changed; run it again and answer y",
+			Why:  "the answer was not " + want,
+			Fix:  "nothing changed; run it again and answer " + want,
 		}
 	}
 	return nil

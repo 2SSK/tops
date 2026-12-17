@@ -65,6 +65,7 @@ func NewRootCommand(opts *Options) *cobra.Command {
 	root.AddCommand(newCapacityCommand(opts))
 	root.AddCommand(newPlanCommand(opts))
 	root.AddCommand(newBootstrapCommand(opts))
+	root.AddCommand(newApplyCommand(opts))
 	root.AddCommand(newStatusCommand(opts))
 	root.AddCommand(newNsCommand(opts))
 

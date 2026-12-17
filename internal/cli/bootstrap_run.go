@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -128,7 +127,7 @@ func newBootstrap(ctx context.Context, env *fleet.Env, req wire.Request, secrets
 	if err != nil {
 		return nil, nil, err
 	}
-	sum, err := env.SpecSHA256()
+	record, err := newRecord(env, req, "bootstrap")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -142,32 +141,17 @@ func newBootstrap(ctx context.Context, env *fleet.Env, req wire.Request, secrets
 		Version:    version,
 		Stages:     stages,
 		Schema:     rollout.Schema(version, *env.Cluster.Persistence.Postgres, secrets["TOPS_PG_PASSWORD"], p.store),
-		Record:     wire.History{Command: "bootstrap", By: req.By, TopsVersion: Version, Env: env.Name, Cluster: env.Cluster.Cluster, SpecSHA256: sum},
+		Record:     record,
 		Now:        time.Now,
 	}, reader, nil
 }
 
-// runBootstrap runs b: each step on p's out and in the run log as it ends, the steps running
-// on p's live line, then the summary with the shards owned as the first frontend reads them.
-// Once the run started, out is only a view of it: the run log is its record, so a reader
-// that went away (tops ... | head) does not stop it, and output that c annot be written is
-// dropped.
+// runBootstrap runs b as p follows it, then writes the summary with the shards owned as the
+// first frontend reads them.
 func runBootstrap(ctx context.Context, env *fleet.Env, p *progress, b *rollout.Bootstrap, reader *cluster.Reader, doc *rolloutDocument, log *runlog.Run) error {
-	p.start = p.now()
-	_, _ = fmt.Fprintf(p.out, "\nbootstrap %s\n", doc.ApplyID)
-	b.Began = p.began
-	b.Report = func(s rollout.Step) {
-		logStep(log, s)
-		p.ended(s)
-	}
-	tick := time.NewTicker(time.Second)
-	stop := p.redraw(tick.C)
-	steps, err := b.Run(ctx)
-	tick.Stop()
-	stop() // the line is cleared before anything else is written: the summary, or the error
-	doc.Steps = append(doc.Steps, steps...)
-	if err != nil {
-		return WhyStopped(ctx, err)
+	b.Began, b.Report = p.began, p.logged(log)
+	if err := p.follow(ctx, b.Run, doc); err != nil {
+		return err
 	}
 	owned, err := ownedShards(ctx, reader, frontendNames(env)[0])
 	if err != nil {

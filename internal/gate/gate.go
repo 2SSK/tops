@@ -80,6 +80,14 @@ var alone = map[string]string{
 	"worker":   "its system workflows wait while it restarts",
 }
 
+// Alone is the warning that role runs on one node only, "" when it runs on more.
+func (g Gate) Alone(role string) string {
+	if len(g.runs(role)) != 1 {
+		return ""
+	}
+	return fmt.Sprintf("%s runs on one node: %s", role, alone[role])
+}
+
 // Before checks that role on node may be touched now: a frontend to read through, other than
 // node's when role is frontend; no ring member the spec does not have; the rest of role's ring
 // in every view; for history, every shard owned. A role that runs on node only may be touched,
@@ -89,8 +97,8 @@ func (g Gate) Before(ctx context.Context, role, node string) ([]string, error) {
 		return nil, err
 	}
 	var warnings []string
-	if len(g.runs(role)) == 1 {
-		warnings = append(warnings, fmt.Sprintf("%s runs on one node: %s", role, alone[role]))
+	if w := g.Alone(role); w != "" {
+		warnings = append(warnings, w)
 	}
 	through := g.frontends("")
 	if role == "frontend" {

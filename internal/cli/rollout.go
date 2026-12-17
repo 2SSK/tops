@@ -117,6 +117,22 @@ func lease(env *fleet.Env, req wire.Request, command string) wire.Lease {
 	}
 }
 
+// newRecord is the history record command's run keeps on each node; the run adds the rest.
+func newRecord(env *fleet.Env, req wire.Request, command string) (wire.History, error) {
+	sum, err := env.SpecSHA256()
+	if err != nil {
+		return wire.History{}, err
+	}
+	return wire.History{
+		Command:     command,
+		By:          req.By,
+		TopsVersion: Version,
+		Env:         env.Name,
+		Cluster:     env.Cluster.Cluster,
+		SpecSHA256:  sum,
+	}, nil
+}
+
 // WhyStopped is why a run under the lock stopped with err: ctx's cause when that is not a
 // cancel (lock.lost: another run took the lock), else err.
 func WhyStopped(ctx context.Context, err error) error {
@@ -143,6 +159,9 @@ func stepLine(s rollout.Step, start time.Time, st term.Style) string {
 		mark, detail = term.Fail, s.Error
 	case "skipped":
 		mark, detail = term.Skip, "already active"
+		if s.Action == "gate" {
+			detail = "skipped by --force"
+		}
 	default:
 		if took >= time.Second {
 			detail = took.Round(time.Second).String()

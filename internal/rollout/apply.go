@@ -8,7 +8,6 @@ import (
 
 	"github.com/2SSK/tops/internal/plan"
 	"github.com/2SSK/tops/internal/render"
-	"github.com/2SSK/tops/internal/spec"
 	"github.com/2SSK/tops/internal/term"
 	"github.com/2SSK/tops/internal/wire"
 )
@@ -48,6 +47,10 @@ type Apply struct {
 	Report  func(Step)       // each step as it ends; nil reports nothing
 }
 
+// order is the roles as a rollout restarts them (TRD "Orders"): one ring at a time, the
+// riskiest first, the worker, a client of the frontends, last. Bootstrap's is spec.Roles.
+var order = []string{"history", "matching", "frontend", "worker"}
+
 // applyRun is one Run's state: the steps so far, and per target what changed and restarted.
 type applyRun struct {
 	*steps
@@ -59,7 +62,7 @@ type applyRun struct {
 }
 
 // Run writes every hot-reload is parallel, then restarts the roles one at a time, role-major
-// (frontend, history, matching, worker), each node in spec order: the gate before, the
+// (history, matching, frontend, worker), each node in spec order: the gate before, the
 // role's files, the restart, the gate after. It stops at the first step that fails. Every
 // target gets its history record, also when a step failed.
 func (a *Apply) Run(ctx context.Context) ([]Step, error) {
@@ -96,7 +99,7 @@ func (r *applyRun) all(ctx context.Context) error {
 		return err
 	}
 	r.touched = len(hot) > 0
-	for _, role := range spec.Roles {
+	for _, role := range order {
 		for j, t := range r.a.Targets {
 			if !restarts(t.Plan, role) {
 				continue

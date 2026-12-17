@@ -1084,7 +1084,8 @@ frontend that answers, the store's `cluster_metadata_info` (name and decoded id)
 each node's release from its `current` link; once tops started a role, an identity or store it cannot read
 is `unhealthy.unreachable` (exit 5), and rollback is how a broken apply is undone. Then
 `internal/rollout` apply (lock first, plan under the lock, stage parallel, hot parallel,
-restart/start/stop role-major with gates); `tops apply [--node] [--force]`, `tops restart <role>|--all`. Run
+restarts role-major with gates, in the TRD's order; `--force` needs `--node`; a plan that starts or stops a
+role is `refused.role_change` until T6.4); `tops apply [--node] [--force]`, `tops restart <role>|--all`. Run
 the lab check of every `hot` class entry (`lab: pending`), record the result as its evidence, and turn on the
 test that fails on any `pending` left.
 

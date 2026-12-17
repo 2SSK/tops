@@ -339,3 +339,14 @@ func TestSystemClock(t *testing.T) {
 		t.Errorf("now is %s off", d)
 	}
 }
+
+// TestAlone: a role on one node only has a warning with what its restart costs.
+func TestAlone(t *testing.T) {
+	g := Gate{Nodes: []spec.Node{{Name: "vps-01", Roles: []string{"frontend", "history"}}, {Name: "vps-02", Roles: []string{"frontend"}}}}
+	if got, want := g.Alone("history"), "history runs on one node: its shards are unowned while it restarts"; got != want {
+		t.Errorf("history: %q, want %q", got, want)
+	}
+	if got := g.Alone("frontend") + g.Alone("worker"); got != "" {
+		t.Errorf("on two nodes, and on none: %q, want no warning", got)
+	}
+}

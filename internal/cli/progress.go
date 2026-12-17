@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/2SSK/tops/internal/rollout"
+	"github.com/2SSK/tops/internal/runlog"
 	"github.com/2SSK/tops/internal/term"
 	"github.com/spf13/cobra"
 	xterm "golang.org/x/term"
@@ -63,6 +65,33 @@ func (p *progress) ended(s rollout.Step) {
 	p.live.Clear()
 	_, _ = io.WriteString(p.out, stepLine(s, p.start, p.style))
 	p.show()
+}
+
+// logged is ended for a run whose steps also go to its run log.
+func (p *progress) logged(log *runlog.Run) func(rollout.Step) {
+	return func(s rollout.Step) {
+		logStep(log, s)
+		p.ended(s)
+	}
+}
+
+// follow runs run, whose steps p shows, and keeps them in doc: the running ones on the live
+// line, cleared before anything else is written. Once the run started, out is only a view
+// of it: the run log is its record, so a reader that went away (tops ... | head) does not
+// stop it, and output that cannot be written is dropped.
+func (p *progress) follow(ctx context.Context, run func(context.Context) ([]rollout.Step, error), doc *rolloutDocument) error {
+	p.start = p.now()
+	_, _ = fmt.Fprintf(p.out, "\n%s %s\n", doc.Command, doc.ApplyID)
+	tick := time.NewTicker(time.Second)
+	stop := p.redraw(tick.C)
+	steps, err := run(ctx)
+	tick.Stop()
+	stop()
+	doc.Steps = append(doc.Steps, steps...)
+	if err != nil {
+		return WhyStopped(ctx, err)
+	}
+	return nil
 }
 
 // redraw shows the live line again on every tick, so its times go on while a step runs.
