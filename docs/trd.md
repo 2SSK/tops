@@ -309,7 +309,7 @@ history.hostLevelCacheMaxSizeBytes:
 frontend.namespaceRPS:
   apply: hot
   evidence: "property fn called per request in the frontend rate limiter"
-  lab: pending # replaced by the lab check's date and observation in T4.3
+  lab: "<date>: what the lab check changed, and what the running servers did without a restart"
 ```
 
 | Rule                                                                                                                                                                      |
@@ -319,7 +319,7 @@ frontend.namespaceRPS:
 | `restart` requires a call-site citation (read in a constructor, an fx provider, or `.Get(x)()`)                                                                           |
 | The user classifies every key the fleet repo sets before setting it; the rest stay `unknown`                                                                              |
 | A class for a key not in the catalog is a test failure                                                                                                                    |
-| From T4.3 on, a test fails if any entry still says `lab: pending`                                                                                                         |
+| A `hot` entry without the lab check's date and observation fails to load (e2e `TestHotKeys` is the lab check)                                                               |
 | A new Temporal minor starts from the previous minor's file; T7 re-checks every cited call site                                                                            |
 
 ## Sizing

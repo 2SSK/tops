@@ -10,8 +10,8 @@ func TestClass(t *testing.T) {
 	if got := c.Class("history.cacheTTL"); got.Apply != "restart" || !strings.Contains(got.Evidence, "NewHostLevelCache") {
 		t.Errorf("history.cacheTTl = %+v, want restart citing NewHostLevelCache", got)
 	}
-	if got := c.Class("frontend.shutdownDrainDuration"); got.Apply != "hot" || got.Lab != "pending" {
-		t.Errorf("frontend.shutdownDrainDuration = %+v, want hot, lab pending", got)
+	if got := c.Class("frontend.shutdownDrainDuration"); got.Apply != "hot" || !strings.HasPrefix(got.Lab, "2026-") {
+		t.Errorf("frontend.shutdownDrainDuration = %+v, want hot, with the lab check's date", got)
 	}
 	if got := c.Class("history.eventsCacheTTL"); got != (Class{Apply: "unknown"}) {
 		t.Errorf("an unclassified key = %+v, want unknown", got)
@@ -28,6 +28,7 @@ func TestParseClassesErrors(t *testing.T) {
 		{"bad apply", "history.cacheTTL:\n  apply: unknown\n  evidence: x\n", `apply is "unknown", want hot or restart`},
 		{"no evidence", "history.cacheTTL:\n  apply: restart\n", "no evidence"},
 		{"hot without lab", "history.cacheTTL:\n  apply: hot\n  evidence: x\n", "hot needs lab"},
+		{"hot, lab pending", "history.cacheTTL:\n  apply: hot\n  evidence: x\n  lab: pending\n", "hot needs lab"},
 		{"unknown field", "history.cacheTTL:\n  apply: restart\n  evidence: x\n  note: y\n", "field note not found"},
 	}
 	for _, tt := range tests {

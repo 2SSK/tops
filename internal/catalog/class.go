@@ -27,7 +27,7 @@ func (c *Catalog) Class(key string) Class {
 }
 
 // parseClasses reads a class file; every entry must name a setting of c, say hot or
-// restart, cite evidence, and a hot one must say what the lab showed (or pending).
+// restart, cite evidence, and a hot one must say what the lab check showed.
 func parseClasses(file string, data []byte, c *Catalog) (map[string]Class, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -55,8 +55,8 @@ func checkClass(c *Catalog, key string, cl Class) error {
 	case cl.Evidence == "":
 		return fmt.Errorf("no evidence: cite the call site that reads it")
 
-	case cl.Apply == "hot" && cl.Lab == "":
-		return fmt.Errorf("hot needs lab: pending until the lab check")
+	case cl.Apply == "hot" && (cl.Lab == "" || cl.Lab == "pending"):
+		return fmt.Errorf("hot needs lab: the date, and what changed without a restart")
 	}
 
 	return nil

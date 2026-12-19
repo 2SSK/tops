@@ -242,7 +242,7 @@ Settings are sorted by key; the file has no timestamp, so a re-run is byte-ident
 <key>:
   apply: hot | restart
   evidence: "<file and function of the call site, and what it does with the value>"
-  lab: pending | "<date>: <what was changed and observed>"     # required for hot from T4.3 on
+  lab: "<date>: <what was changed and observed>"     # required for hot
 ```
 
 Effective class = the entry's `apply`, else `unknown` (planned as restart).

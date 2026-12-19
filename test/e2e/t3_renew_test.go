@@ -87,10 +87,10 @@ func namespaces(t *testing.T, root string) map[string]string {
 	return got
 }
 
-// frontend is the workflow service of vps-01's frontend, from the workstation.
-func frontend(t *testing.T) workflowservice.WorkflowServiceClient {
+// frontend is the workflow service of node's frontend, from the workstation.
+func frontend(t *testing.T, node string) workflowservice.WorkflowServiceClient {
 	t.Helper()
-	conn, err := grpc.NewClient(nodes["vps-01"]+":7233", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(nodes[node]+":7233", grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func start(t *testing.T) string {
 	var b [4]byte
 	_, _ = rand.Read(b[:])
 	id := "e2e-" + hex.EncodeToString(b[:])
-	_, err := frontend(t).StartWorkflowExecution(t.Context(), &workflowservice.StartWorkflowExecutionRequest{
+	_, err := frontend(t, "vps-01").StartWorkflowExecution(t.Context(), &workflowservice.StartWorkflowExecutionRequest{
 		Namespace:    "default",
 		WorkflowId:   id,
 		WorkflowType: &commonpb.WorkflowType{Name: "e2e"},
@@ -122,7 +122,7 @@ func start(t *testing.T) string {
 // it closed as completed.
 func complete(t *testing.T, id string) {
 	t.Helper()
-	c := frontend(t)
+	c := frontend(t, "vps-01")
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	var task *workflowservice.PollWorkflowTaskQueueResponse

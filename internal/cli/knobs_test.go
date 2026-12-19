@@ -51,7 +51,7 @@ func TestKnobsExactKey(t *testing.T) {
 		}},
 		{"hot", []string{"knobs", "frontend.shutdownDrainDuration", "-v"}, []string{
 			"  apply        hot\n",
-			"  lab          pending\n",
+			"  lab          2026-12-19: e2e TestHotKeys: set to 20s by apply, no restart;",
 		}},
 	}
 
