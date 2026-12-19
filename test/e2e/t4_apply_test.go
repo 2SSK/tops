@@ -68,3 +68,20 @@ func TestApplyRestartKey(t *testing.T) {
 	}
 	t.Logf("steps:\n%s", doc.steps())
 }
+
+// TestRestartHistory: restart history goes through the history nodes one at a time, each
+// between its gates, and writes nothing.
+func TestRestartHistory(t *testing.T) {
+	needCluster(t)
+	r := tops(t, fleetRoot(t), "-e", "lab", "restart", "history", "-y", "--json")
+	doc := decode[rolloutJSON](t, r)
+	if r.exit != 0 || doc.Result != "ok" {
+		t.Fatalf("exit %d, result %q, error %+v\nsteps:\n%s", r.exit, doc.Result, doc.Error, doc.steps())
+	}
+	if got := stepsOf(doc, "restart"); !slices.Equal(got, []string{"vps-01 history", "vps-02 history"}) {
+		t.Errorf("restarted %q, want history on vps-01, then vps-02", got)
+	}
+	if got := stepsOf(doc, "write"); len(got) != 0 {
+		t.Errorf("wrote on %q, want nothing", got)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/2SSK/tops/internal/cluster"
 	"github.com/2SSK/tops/internal/fleet"
 	"github.com/2SSK/tops/internal/gate"
 	"github.com/2SSK/tops/internal/plan"
@@ -79,7 +80,7 @@ func (f applyFlags) check(env *fleet.Env) error {
 // apply is app-flow "apply": under the lock, the plan as plan makes it, the confirmation,
 // then the run. Nothing to do ends it there, without asking. doc gets the plan and the steps
 // as they are known.
-func apply(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request, f applyFlags, doc *rolloutDocument, log *runlog.Run) (err error) {
+func apply(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request, f applyFlags, doc *rolloutDocument, log *runlog.Run) error {
 	if err := f.check(env); err != nil {
 		return err
 	}
@@ -87,46 +88,46 @@ func apply(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request, 
 	if err != nil {
 		return err
 	}
+	return locked(cmd, opts, env, req, "apply", func(ctx context.Context, c *connected, reader *cluster.Reader) error {
+		p, err := planUnderLock(ctx, env, consts, secrets, c, liveReader{env: env, secrets: secrets, c: c, reader: reader}, f.node)
+		if err != nil {
+			return err
+		}
+		doc.Plan = append(doc.Plan, p.Nodes...)
+		doc.Refusals = append(doc.Refusals, p.Refusals...)
+		out, st := pageOut(cmd, opts)
+		g := gate.Gate{Cluster: reader, Nodes: env.Cluster.Nodes, Shards: env.Cluster.Shards, Clock: gate.System}
+		if err := p.show(out, applyPage(p, g, st)); err != nil || !p.Changes {
+			return err
+		}
+		if err := f.confirm(ctx, cmd, opts, applyQuestion(env, p), "not applying to "+env.Name); err != nil {
+			return err
+		}
+		record, err := newRecord(env, req, "apply")
+		if err != nil {
+			return err
+		}
+		a := &rollout.Apply{Targets: p.changing(), Calls: c, Gate: g, Force: f.force, Record: record, Now: time.Now}
+		return runApply(ctx, &progress{out: out, live: liveLine(cmd, opts), style: st, now: time.Now}, a, doc, log)
+	})
+}
+
+// locked connects to every node of env as the run req, takes the lock for command, and runs
+// do under it with the frontends' reader. The lcok is released however do ends.
+func locked(cmd *cobra.Command, opts *Options, env *fleet.Env, req wire.Request, command string, do func(context.Context, *connected, *cluster.Reader) error) (err error) {
 	c, err := connectAs(cmd, opts, env, req)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	held, ctx, err := remote.Hold(cmd.Context(), c.nodes, lease(env, req, "apply"))
+	held, ctx, err := remote.Hold(cmd.Context(), c.nodes, lease(env, req, command))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, held.Release(context.WithoutCancel(ctx))) }()
 	reader := frontendReader(env, c)
 	defer func() { _ = reader.Close() }()
-	p, err := planUnderLock(ctx, env, consts, secrets, c, liveReader{env: env, secrets: secrets, c: c, reader: reader}, f.node)
-	if err != nil {
-		return err
-	}
-	doc.Plan = append(doc.Plan, p.Nodes...)
-	doc.Refusals = append(doc.Refusals, p.Refusals...)
-	out, st := pageOut(cmd, opts)
-	g := gate.Gate{Cluster: reader, Nodes: env.Cluster.Nodes, Shards: env.Cluster.Shards, Clock: gate.System}
-	if err := p.show(out, applyPage(p, g, st)); err != nil || !p.Changes {
-		return err
-	}
-	if err := f.confirm(ctx, cmd, opts, env, p); err != nil {
-		return err
-	}
-	record, err := newRecord(env, req, "apply")
-	if err != nil {
-		return err
-	}
-	a := &rollout.Apply{
-		Targets: p.changing(), Calls: c, Gate: g, Force: f.force, Record: record, Now: time.Now,
-	}
-	view := &progress{
-		out:   out,
-		live:  liveLine(cmd, opts),
-		style: st,
-		now:   time.Now,
-	}
-	return runApply(ctx, view, a, doc, log)
+	return do(ctx, c, reader)
 }
 
 // planUnderLock is plan's plan, made again under the lock: what apply confirms and runs is
@@ -217,13 +218,13 @@ func applyPage(d *planDocument, g gate.Gate, st term.Style) string {
 	return page
 }
 
-// confirm asks before anything changes: y, or with --force the node's name.
-func (f applyFlags) confirm(ctx context.Context, cmd *cobra.Command, opts *Options, env *fleet.Env, p *planDocument) error {
-	not := "not applying to " + env.Name
+// confirm asks question before anything changes, or with --force the node's name; not is
+// the refusal's what.
+func (f applyFlags) confirm(ctx context.Context, cmd *cobra.Command, opts *Options, question, not string) error {
 	if f.force {
 		return confirmForce(ctx, opts, cmd.InOrStdin(), cmd.ErrOrStderr(), f.node, not)
 	}
-	return confirm(ctx, opts, f.yes, cmd.InOrStdin(), cmd.ErrOrStderr(), applyQuestion(env, p), not)
+	return confirm(ctx, opts, f.yes, cmd.InOrStdin(), cmd.ErrOrStderr(), question, not)
 }
 
 // applyQuestion is the confirmation apply asks (design brief "Confirmations and typed
@@ -236,15 +237,18 @@ func applyQuestion(env *fleet.Env, p *planDocument) string {
 	return fmt.Sprintf("apply to %s (%s: %s)?", env.Name, env.Cluster.Cluster, strings.Join(names, ", "))
 }
 
-// runApply runs a as p follows it, then says what it changed.
+// runApply runs a as p follows it, then says what it did.
 func runApply(ctx context.Context, p *progress, a *rollout.Apply, doc *rolloutDocument, log *runlog.Run) error {
 	a.Began, a.Report = p.began, p.logged(log)
 	if err := p.follow(ctx, a.Run, doc); err != nil {
 		return err
 	}
-	restarts := countOf(doc.Steps, func(s rollout.Step) bool {
+	done := fmt.Sprintf("%d restarts", countOf(doc.Steps, func(s rollout.Step) bool {
 		return s.Action == "restart"
-	})
-	_, _ = fmt.Fprintf(p.out, "\n%s apply %s done in %s · %d nodes changed · %d restarts\n", p.style.Mark(term.OK), doc.ApplyID, p.now().Sub(p.start).Round(time.Second), len(a.Targets), restarts)
+	}))
+	if doc.Command == "apply" {
+		done = fmt.Sprintf("%d nodes changed · %s", len(a.Targets), done)
+	}
+	_, _ = fmt.Fprintf(p.out, "\n%s %s %s done in %s · %s\n", p.style.Mark(term.OK), doc.Command, doc.ApplyID, p.now().Sub(p.start).Round(time.Second), done)
 	return nil
 }

@@ -483,6 +483,8 @@ Lock: yes.
 | Failure                          | Code                         | Exit |
 | -------------------------------- | ---------------------------- | ---- |
 | Role not run by `--node`         | `usage.invalid` naming the node's roles | 4 |
+| A role and `--all`, or neither   | `usage.invalid`              | 4    |
+| `--force` without `--node`, or with `-y` | `usage.invalid` / `refused.force_with_yes` | 4 / 3 |
 | Ring incomplete                  | `refused.ring_incomplete` (e.g. `history ring has 1 of 2 members: vps-02 is missing`) | 3 |
 | Role not back                    | `rollout.role_unhealthy`     | 1    |
 
