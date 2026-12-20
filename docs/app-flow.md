@@ -492,13 +492,18 @@ Output and `--json` as `apply`.
 
 ### `tops -e <env> rollback [list]` and `rollback <apply-id> [-y]` (T4.4)
 
-`list` (also bare `rollback`): no lock; history records from every node merged by apply id, newest first;
-rollbackable when every node the apply changed still has its snapshot. Changes nothing.
+`list` (also bare `rollback`): no lock; the newest 20 history records of every node merged by apply id,
+newest first; the worst result of the nodes'. Rollbackable when it changed files, every node it changed
+still has its snapshot, and it started or stopped no role (until T6.4). Changes nothing.
 
 ```
-  apply id                  command   by            started         nodes  result  rollback
-  20261023T153012Z-7f3a     apply     ssk@thinkpad  10-23 15:30     2      ok      ✓
-  20261023T140155Z-3b7d     bootstrap ssk@thinkpad  10-23 14:01     3      ok      · snapshot rotated
+lab (tops-e2e)  runs, newest first
+
+  apply id               command    by            started      nodes  result
+✓ 20261023T153012Z-7f3a  apply      ssk@thinkpad  10-23 15:30  2      ok
+· 20261023T150201Z-9a0c  restart    ssk@thinkpad  10-23 15:02  2      ok      nothing changed
+· 20261023T141020Z-51e2  apply      ssk@thinkpad  10-23 14:10  3      ok      snapshot rotated on vps-01
+· 20261023T140155Z-3b7d  bootstrap  ssk@thinkpad  10-23 14:01  3      ok      it started or stopped roles
 ```
 
 `<apply-id>` (unique prefix accepted): lock; per node with the snapshot, diff snapshot vs live; plan per role

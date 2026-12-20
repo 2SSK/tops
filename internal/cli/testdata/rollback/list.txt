@@ -1,0 +1,7 @@
+lab (tops-e2e)  runs, newest first
+
+  apply id               command    by           started      nodes  result
+✓ 20261219T100000Z-a1a1  apply      ssk@archbtw  12-19 10:00  2      failed
+· 20261219T093000Z-b2b2  restart    ssk@archbtw  12-19 09:30  2      ok      nothing changed
+· 20261219T090000Z-c3c3  apply      ssk@archbtw  12-19 09:00  2      ok      snapshot rotated on vps-03
+· 20261218T090000Z-d4d4  bootstrap  ssk@archbtw  12-18 09:00  3      ok      it started or stopped roles
