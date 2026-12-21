@@ -1,0 +1,19 @@
+lab (tops-e2e)  roll back 20261219T100000Z-a1a1: apply by ssk@archbtw, failed
+
+vps-01
+  frontend
+    ~ /etc/temporal/dynamicconfig-frontend.yaml                    hot-reload
+    ↻ reloads frontend, no restart
+  history
+    ~ /etc/temporal/history.yaml                                   restart role
+    → restarts history
+
+vps-02
+  frontend
+    ~ /etc/temporal/dynamicconfig-frontend.yaml                    hot-reload
+    ↻ reloads frontend, no restart
+  history
+    ~ /etc/temporal/history.yaml                                   restart role
+    → restarts history
+
+2 nodes change · 2 restarts

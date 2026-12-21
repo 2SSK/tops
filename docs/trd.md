@@ -580,8 +580,10 @@ need NTP; `hello` reports `clockSynced` and mutating commands warn when false.
   rename, directory `fsync`; a directory it creates is synced into its parent. Every `write` and
   `restore` first removes the temporary files a killed one left. The helper sets umask 022: sudo may
   hand it 077, which would keep the temporal user out of `/etc/temporal` and `/opt/temporal`.
-- `restore` reads and checks every saved content before its first change; a snapshot that is gone or
-  damaged is `snapshot.missing`. It saves the live state under the run's own apply id first.
+- `restore` brings back the paths it is given, each one the snapshot holds; it finds every path and
+  reads and checks its saved content before its first change. A snapshot that is gone or damaged, or
+  a path it does not hold, is `snapshot.missing`. It saves the live state under the run's own apply
+  id first.
 - History record per node per run in `/var/lib/tops/history/<apply-id>.json` (0600), named by the
   request's apply id; a retry of the append replaces the run's record. Newest 100 kept, the run's own
   always. `list` needs no lease and says, per record, whether its snapshot is still there.
@@ -592,16 +594,20 @@ need NTP; `hello` reports `clockSynced` and mutating commands warn when false.
   that changed the record. `plan` and `drift` use it to tell hand edits from spec changes.
 - Releases: `/opt/temporal/releases/<v>` is kept while `current` or a kept snapshot references it; others
   beyond the newest 3 are removed by `stage`.
-- `rollback <id>` restores that snapshot on every node that has it, rolling with the gates. It is a `write`
-  with its own snapshot, so it is undoable. It never touches the schema. After it the spec still describes
-  the newer state; `plan` shows that as pending.
+- `rollback <id>` undoes each node's history record of the run, rolling as apply rolls: the paths whose
+  role the run did not restart are restored at once, in parallel; each role it restarted gets its own
+  paths back between its gates, role-major, a shared file that restarted every role with the first.
+  It is a write with its own snapshot and record (`rollbackOf`, the changes reversed), so it is
+  undoable. A run that started or stopped a role is not rollbackable until T6.4. It never touches the
+  schema. After it the spec still describes the newer state; `plan` shows that as pending.
 
 ## Plan and apply
 
 ### Plan
 
 `plan` = per node in parallel (errgroup, limit 8): `hello`, `facts`, sizing, render, `validate` ->
-`plan.NodePlan`; then cluster reads (rings, identity, namespaces) and the safety rules.
+`plan.NodePlan`; then cluster reads (rings, identity) and the safety rules. Namespaces are not planned or
+applied: `ns ensure` alone changes them.
 
 | Change                                                           | Class                         | Effect                                                                                                          |
 | ---------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -628,7 +634,7 @@ load + validate -> connect -> lock (all nodes) -> plan (as above, under the lock
   -> firewall additions (parallel) -> hot and non-Temporal classes (parallel)
   -> restart / start / stop: one role on one node at a time, role-major, each: gate before, write (snapshot),
      service action (daemon-reload first), gate after
-  -> namespaces -> firewall removals -> history records -> unlock -> summary (+ rollback hint)
+  -> firewall removals -> history records -> unlock -> summary (+ rollback hint)
 ```
 
 `apply` never applies an earlier plan; v1.1's `--at` re-plans under the lock at the scheduled time and

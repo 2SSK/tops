@@ -278,11 +278,12 @@ type WriteResult struct {
 	Removed  []string `json:"removed"`
 }
 
-// Restore asks the helper to bring back every path an apply changed on the node, as the
-// apply's snapshot holds it. The result is a WriteResult: restore is itself a write, saved
-// under the request's apply id.
+// Restore asks the helper to bring back every path an apply changed on the node, as the apply's
+// snapshot holds them. The result is a WriteResult: restore is itself a write, saved under
+// the request's apply id.
 type Restore struct {
-	Snapshot string `json:"snapshot"` // the apply id to undo
+	Snapshot string   `json:"snapshot"` // the apply id to undo
+	Paths    []string `json:"paths"`    // the paths to bring ba ck, each in the snapshot
 }
 
 // The service op's actions: one systemd job each; enable-now and disable-now also change

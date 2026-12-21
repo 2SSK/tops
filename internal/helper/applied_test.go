@@ -76,7 +76,7 @@ func TestRestoreRecordsApplied(t *testing.T) {
 	changed := historyYAML
 	changed.Content = []byte("persistence: {numHistoryShards: 4}\n")
 	mustWrite(t, h, applyB, wire.Write{Files: []wire.File{changed}, Remove: []string{matchingYAML.Path}})
-	if _, err := h.Restore(applyC, applyB); err != nil {
+	if _, err := h.Restore(applyC, wire.Restore{Snapshot: applyB, Paths: []string{historyYAML.Path, matchingYAML.Path}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := appliedOn(t, h); got.ApplyID != applyC || !reflect.DeepEqual(got.Files, before) {

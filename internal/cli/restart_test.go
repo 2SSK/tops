@@ -112,12 +112,12 @@ func TestRestartQuestion(t *testing.T) {
 }
 
 // TestRestartRun: a restart is gates and restarts only, history on vps-01 then vps-02, and
-// says how many it did.
+// says how many it did, with no undo.
 func TestRestartRun(t *testing.T) {
 	env := labEnv(t)
 	d := &planDocument{targets: restartTargets(env, []string{"history"}, "")}
 	d.Nodes = []plan.NodePlan{d.targets[0].Plan, d.targets[1].Plan}
-	out, _, doc, err := runRolling(t.Context(), t, d, rolling{}, "restart")
+	out, _, doc, err := runRolling(t.Context(), t, d.changing(), "", rolling{}, "restart")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +130,9 @@ func TestRestartRun(t *testing.T) {
 		t.Errorf("steps %q, want %q", got, want)
 	}
 	contains(t, out, "\nrestart 20261215T101500Z-9c1e\n", "\n✓ restart 20261215T101500Z-9c1e done in 0s · 2 restarts\n")
+	if strings.Contains(out, "undo with") {
+		t.Errorf("a restart changes no file, so nothing to undo:\n%s", out)
+	}
 }
 
 // TestRestartJSONBeforeConnect: a restart that ends before any node is dialled still writes

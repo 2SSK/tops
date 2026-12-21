@@ -20,6 +20,15 @@ func (c *fake) Before(_ context.Context, role, node string) ([]string, error) {
 	return nil, c.called("before " + role + " " + node)
 }
 
+// Restore records the paths it brings back as "<node>: <snapshot> <path>...", and changes
+// every one.
+func (c *fake) Restore(_ context.Context, i int, r wire.Restore) (wire.WriteResult, error) {
+	c.mu.Lock()
+	c.wrote = append(c.wrote, c.names[i]+": "+r.Snapshot+" "+strings.Join(r.Paths, " "))
+	c.mu.Unlock()
+	return wire.WriteResult{Written: r.Paths, Removed: []string{}}, c.called("restore " + c.names[i])
+}
+
 // Paths on the lab's nodes.
 var (
 	unit         = render.UnitPath

@@ -215,6 +215,11 @@ func (c *connected) Write(ctx context.Context, i int, w wire.Write) (wire.WriteR
 	return c.nodes[i].Write(ctx, w)
 }
 
+// Restore brings back paths on node i from a snapshot.
+func (c *connected) Restore(ctx context.Context, i int, r wire.Restore) (wire.WriteResult, error) {
+	return c.nodes[i].Restore(ctx, r)
+}
+
 // Service runs one systemd job on node i.
 func (c *connected) Service(ctx context.Context, i int, s wire.Service) (wire.UnitState, error) {
 	return c.nodes[i].Service(ctx, s)

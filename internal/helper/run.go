@@ -203,7 +203,7 @@ func restore(ctx context.Context, env Env, req wire.Request) (any, error) {
 		return nil, err
 	}
 	defer unlock()
-	return env.Host.Restore(req.ApplyID, r.Snapshot)
+	return env.Host.Restore(req.ApplyID, r)
 }
 
 func service(ctx context.Context, env Env, req wire.Request) (any, error) {

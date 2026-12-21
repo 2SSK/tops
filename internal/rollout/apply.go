@@ -15,6 +15,7 @@ import (
 // ApplyCalls is what apply asks of node i, the i-th of the spec.
 type ApplyCalls interface {
 	Write(ctx context.Context, i int, w wire.Write) (wire.WriteResult, error)
+	Restore(ctx context.Context, i int, r wire.Restore) (wire.WriteResult, error)
 	Service(ctx context.Context, i int, s wire.Service) (wire.UnitState, error)
 	AppendHistory(ctx context.Context, i int, h wire.History) error
 }
@@ -27,11 +28,12 @@ type Gates interface {
 }
 
 // Target is one node apply changes: the i-th of the spec, its files, its facts when the plan
-// read them, and its plan.
+// read them, and its plan. A rollback's has no files: Undo is what it brings back.
 type Target struct {
 	Node
 	Index int
 	Plan  plan.NodePlan
+	Undo  []wire.Change // a rollback's: the changes the node's record of the run it undoes holds
 }
 
 // Apply is what apply does once the plan made under the lock was confirmed, under the lock
@@ -41,6 +43,7 @@ type Apply struct {
 	Calls   ApplyCalls
 	Gate    Gates
 	Force   bool             // --force: no gate before a restart
+	Restore string           // a rollback's: the apply id whose snapshot it brings back, not files
 	Record  wire.History     // command, by tops version, env, cluster, spec shas; Run adds the rest
 	Now     func() time.Time // the workstation's clock
 	Began   func(Step)       // each step as it begins; nil tells nothing
@@ -87,14 +90,13 @@ func (r *applyRun) all(ctx context.Context) error {
 	var hot []int
 	names := []string{}
 	for j, t := range r.a.Targets {
-		if files, remove := r.hotFiles(t); len(files) > 0 || len(remove) > 0 {
+		if len(hotChanges(t)) > 0 {
 			hot, names = append(hot, j), append(names, t.Name)
 		}
 	}
 	if err := r.each(ctx, names, "hot", func(ctx context.Context, k int) error {
 		j := hot[k]
-		files, remove := r.hotFiles(r.a.Targets[j])
-		return r.write(ctx, j, files, remove)
+		return r.write(ctx, j, hotChanges(r.a.Targets[j]))
 	}); err != nil {
 		return err
 	}
@@ -112,33 +114,28 @@ func (r *applyRun) all(ctx context.Context) error {
 	return nil
 }
 
-// hotFiles is what t gets before any restart: each dynamic config that reaches its role
-// without one, and every file tops did not render, removed.
-func (r *applyRun) hotFiles(t Target) (render.FileSet, []string) {
-	var files render.FileSet
-	var remove []string
+// hotChanges is what t gets before any restart, unless its role restarts there: each
+// dynamic config that reaches its role without one, and each removal.
+func hotChanges(t Target) []plan.FileChange {
+	var hot []plan.FileChange
 	for _, c := range t.Plan.Files {
-		switch {
-		case c.Action == plan.Remove:
-			remove = append(remove, c.Path)
-		case c.Effect == render.HotReload && !restarts(t.Plan, c.Role):
-			files = append(files, file(t, c.Path))
+		if (c.Action == plan.Remove || c.Effect == render.HotReload) && !restarts(t.Plan, c.Role) {
+			hot = append(hot, c)
 		}
 	}
-	return files, remove
+	return hot
 }
 
-// restartFiles is what role on t gets as it restarts: its own changed files, and the shared
-// ones its node did not get yet.
-func (r *applyRun) restartFiles(j int, role string) render.FileSet {
-	t := r.a.Targets[j]
-	var files render.FileSet
-	for _, c := range t.Plan.Files {
-		if c.Action != plan.Remove && (c.Role == role || c.Role == "" && !slices.Contains(r.written[j], c.Path)) {
-			files = append(files, file(t, c.Path))
+// restartChanges is what role on t gets as it restarts: its own changes, and the shared files
+// its node did not get yet.
+func (r *applyRun) restartChanges(j int, role string) []plan.FileChange {
+	var changes []plan.FileChange
+	for _, c := range r.a.Targets[j].Plan.Files {
+		if c.Role == role || c.Role == "" && c.Action != plan.Remove && !slices.Contains(r.written[j], c.Path) {
+			changes = append(changes, c)
 		}
 	}
-	return files
+	return changes
 }
 
 // restart is one role on one target: the gate before, the write, the restart, the gate after.
@@ -147,9 +144,9 @@ func (r *applyRun) restart(ctx context.Context, j int, role string) error {
 	if err := r.before(ctx, t.Name, role); err != nil {
 		return err
 	}
-	if files := r.restartFiles(j, role); len(files) > 0 {
+	if changes := r.restartChanges(j, role); len(changes) > 0 {
 		if err := r.step(t.Name, role, "write", func() error {
-			return r.write(ctx, j, files, nil)
+			return r.write(ctx, j, changes)
 		}); err != nil {
 			return err
 		}
@@ -193,15 +190,45 @@ func (r *applyRun) before(ctx context.Context, node, role string) error {
 	}
 }
 
-// write puts files in place on target j and removes remove, the old state saved in the
-// apply's snapshot.
-func (r *applyRun) write(ctx context.Context, j int, files render.FileSet, remove []string) error {
-	res, err := r.a.Calls.Write(ctx, r.a.Targets[j].Index, writeOf(files, remove))
+// write makes changes on target j, the old state saved in the run's snapshot: it writes the
+// rendered files and removes the others, or for a rollback restores their paths.
+func (r *applyRun) write(ctx context.Context, j int, changes []plan.FileChange) error {
+	t := r.a.Targets[j]
+	var res wire.WriteResult
+	var err error
+	if r.a.Restore != "" {
+		res, err = r.a.Calls.Restore(ctx, t.Index, restoreOf(r.a.Restore, changes))
+	} else {
+		res, err = r.a.Calls.Write(ctx, t.Index, writeChanges(t, changes))
+	}
 	r.mu.Lock() // the hot writes run in parallel
 	defer r.mu.Unlock()
 	r.written[j] = append(r.written[j], res.Written...)
 	r.removed[j] = append(r.removed[j], res.Removed...)
 	return err
+}
+
+// writeChanges is the write of changes on t: its rendered files, and the paths to remove.
+func writeChanges(t Target, changes []plan.FileChange) wire.Write {
+	var files render.FileSet
+	var remove []string
+	for _, c := range changes {
+		if c.Action == plan.Remove {
+			remove = append(remove, c.Path)
+		} else {
+			files = append(files, file(t, c.Path))
+		}
+	}
+	return writeOf(files, remove)
+}
+
+// restoreOf is the resotre of changes' from snapshot.
+func restoreOf(snapshot string, changes []plan.FileChange) wire.Restore {
+	r := wire.Restore{Snapshot: snapshot}
+	for _, c := range changes {
+		r.Paths = append(r.Paths, c.Path)
+	}
+	return r
 }
 
 // records appends every target's history record: what was written, removed and restarted
@@ -215,6 +242,9 @@ func (r *applyRun) records(ctx context.Context, start time.Time, failed error) e
 			h.Error = failed.Error()
 		}
 		h.Changes, h.Restarted, h.Started, h.Stopped = changes(t.Node, r.written[j], r.removed[j]), r.restarted[j], []string{}, []string{}
+		if r.a.Restore != "" {
+			h.Changes, h.RollbackOf = undone(t.Undo, r.written[j], r.removed[j]), r.a.Restore
+		}
 		if h.Restarted == nil {
 			h.Restarted = []string{}
 		}

@@ -265,7 +265,8 @@ cluster
 Lock: no. Nodes: Connect; writes only the helper binary and `/run/tops/<run-id>` (removed).
 
 1. Per node in parallel: `facts`, sizing, render, `validate` (with the staged target binary, if any).
-2. Cluster reads (from T3.6): rings and identity through every reachable frontend; namespaces.
+2. Cluster reads (from T3.6): rings and identity through every reachable frontend. Namespaces are not
+   part of the plan: `ns ensure` alone changes them, and `ns` shows what it would do.
 3. Classify per file and per key; detect drift; run the safety rules.
 
 | Result / failure                     | Code                         | Exit |
@@ -290,7 +291,6 @@ Lock: no. Nodes: Connect; writes only the helper binary and `/run/tops/<run-id>`
   ! drift: <path> edited by hand since <apply-id>; apply overwrites it
 
 cluster
-  namespaces  <in sync | + <name> | ~ <name> retention>
   rings       no unknown members
 
 <n> nodes change · <k> restarts (<role> on <nodes>, one at a time) · <d> drift
@@ -440,7 +440,8 @@ Lock: yes. Nodes: Connect. Journey 3 has the full sequence.
 3. Stage what is missing; firewall additions (T6); hot changes and non-Temporal classes in parallel.
 4. Restart, start and stop changes one role on one node at a time, role-major; each: gate before, `write`
    (snapshot first), `daemon-reload` if a unit changed, service action, gate after.
-5. Namespaces; firewall removals (T6); history records; unlock; summary with the rollback command.
+5. Firewall removals (T6); history records; unlock; summary with the rollback command. Namespaces are
+   `ns ensure`'s, not apply's.
 
 | Failure                              | Code                                        | Exit |
 | ------------------------------------ | ------------------------------------------- | ---- |
@@ -506,19 +507,38 @@ lab (tops-e2e)  runs, newest first
 · 20261023T140155Z-3b7d  bootstrap  ssk@thinkpad  10-23 14:01  3      ok      it started or stopped roles
 ```
 
-`<apply-id>` (unique prefix accepted): lock; per node with the snapshot, diff snapshot vs live; plan per role
-(hot restores in parallel, restart-class restores rolling with gates, role starts/stops reversed); confirm;
-each `restore` snapshots the live state under the new apply id first; then:
+`<apply-id>` (unique prefix accepted): lock; every node's newest 100 records; the run the prefix names
+must be rollbackable as `list` says; per node whose record changed files, the record reversed: the paths
+whose role the run did not restart restored at once, in parallel, then each role it restarted getting
+its paths back between its gates, role-major, as apply rolls; the page and the confirmation; each
+`restore` snapshots the live state under the new apply id first; then:
 
 ```
-✓ rolled back <id> as <new-id>
-  environments/lab still describes the rolled-back change; tops -e lab plan shows it as pending. Fix the spec too.
-  undo with: tops -e lab rollback <new-id>
+lab (tops-e2e)  roll back 20261023T153012Z-7f3a: apply by ssk@thinkpad, ok
+
+vps-01
+  frontend
+    ~ /etc/temporal/dynamicconfig-frontend.yaml                    hot-reload
+    ↻ reloads frontend, no restart
+  history
+    ~ /etc/temporal/history.yaml                                   restart role
+    → restarts history
+
+1 nodes change · 1 restarts
+roll back 20261023T153012Z-7f3a on lab (tops-e2e: vps-01)? [y/N] y
+
+rollback <new-id>
+ <m:ss>  ✓ vps-01            hot
+ <m:ss>  ✓ vps-01  history   gate     ...
+
+✓ rollback <new-id> done in <d> · 1 nodes changed · 1 restarts
+  rolled back 20261023T153012Z-7f3a; environments/lab still describes it, so plan shows it as pending: fix the spec too
+undo with: tops -e lab rollback <new-id>
 ```
 
 | Failure                               | Code                           | Exit |
 | ------------------------------------- | ------------------------------ | ---- |
-| Snapshot rotated out on a changed node | `refused.not_rollbackable`    | 3    |
+| Snapshot rotated out on a changed node; nothing changed; roles started or stopped | `refused.not_rollbackable` saying which | 3 |
 | Prefix ambiguous / unknown            | `usage.invalid` listing matches | 4   |
 | A role not back                       | `rollout.role_unhealthy`; the partial rollback is itself undoable | 1 |
 

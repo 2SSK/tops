@@ -112,7 +112,7 @@ func TestHelperDropIn(t *testing.T) {
 		t.Errorf("after the write, MemoryMax of history, matching, and history's cgroup: %q", got)
 	}
 	undo := c.apply(t, c.dialer(t, c.cfg), "20261126T110000Z-bbbb")
-	if _, err := undo.Restore(t.Context(), wire.Restore{Snapshot: "20261126T100000Z-aaaa"}); err != nil {
+	if _, err := undo.Restore(t.Context(), wire.Restore{Snapshot: "20261126T100000Z-aaaa", Paths: []string{limits.Path}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := memoryMax(); got != "infinity infinity max" {

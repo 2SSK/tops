@@ -347,7 +347,7 @@ type Event struct {
 | `schema`   | `Schema`                                                                               | `{}`; the workstation reads `schema_version` before and after | no |
 | `lock`     | `{ "action": "acquire"\|"renew"\|"release", "lease": Lease }`; run and apply id from the request | `{ "held": bool, "lease": Lease?, "previous": Lease?, "now": time }` (`now`: the node's clock) | no |
 | `write`    | `{ "files": [File], "remove": ["<path>"] }`; `symlinks` for `current` come with `upgrade` (T7), host effects with T6.1 | `WriteResult` | no |
-| `restore`  | `{ "snapshot": "<apply-id>" }`                                                         | `WriteResult`                                | no       |
+| `restore`  | `{ "snapshot": "<apply-id>", "paths": [path] }` (each in the snapshot, at least one)   | `WriteResult`                                | no       |
 | `service`  | `{ "unit": "temporal@history.service", "action": "start"\|"stop"\|"restart"\|"enable-now"\|"disable-now" }`; every start and restart runs `daemon-reload` first; needs an apply id, under which `enable-now` and `disable-now` record the role in `applied.json` | `UnitState`      | no       |
 | `history`  | `{ "action": "append", "record": History }`: fenced, needs an apply id, run and apply id from the request, a retry replaces the run's record; or `{ "action": "list", "limit": 20 }` (0 is 20, at most 100), unfenced | append `{}`; list `{ "records": [History] }`, newest apply id first | no |
 | `top`      | `{ "units": ["…"], "sampleMs": 1000 }`                                                 | `{ "units": {"<unit>": Top} }`               | no       |
@@ -493,7 +493,7 @@ type JournalEntry struct {
 | `release.download`      | HTTP error fetching a release                               |
 | `schema.failed`         | Schema tool exited non-zero (stderr without secrets)        |
 | `validate.failed`       | A check failed (each check in the result)                   |
-| `snapshot.missing`      | `restore` of a snapshot that was rotated out, or whose content is gone or damaged; nothing changed |
+| `snapshot.missing`      | `restore` of a snapshot that was rotated out, of a path it does not hold, or whose content is gone or damaged; nothing changed |
 
 ## Node state (`/var/lib/tops`)
 
@@ -823,7 +823,7 @@ one document on stdout per run, also on failure. Fields are only added within a 
 | `init`                      | `Init`         | `env`, `created: [path]`                                                                          | T1.10 |
 | `version`                   | `Version`      | `tops: {version, commit, goVersion}`, `nodes?: [{name, helperSha256, uploaded}]`                  | P0.2; nodes T2.3 |
 | `capacity`                  | `Capacity`     | `constants: {temporal, measuredAt}`, `nodes: [{name, memory: Detected, cores: Detected, reserveBytes, roles: [RoleSize]}]`, `headroom: {historyNodes, worstSurvivor, predictedBytes, limitBytes, ok, skipped?}`, `db: {maxConnections, reserved, otherSessions, budget, pools, ok}` | T2.4 |
-| `plan`                      | `Plan`         | `changes` (bool), `drift` (bool), `nodes: [NodePlan]`, `cluster: {namespaces: [{name, action}], unknownMembers}`, `refusals: [{code, what, why, fix}]` | T2.6 |
+| `plan`                      | `Plan`         | `changes` (bool), `drift` (bool), `nodes: [NodePlan]`, `cluster: {unknownMembers}` (namespaces are `ns`'s), `refusals: [{code, what, why, fix}]` | T2.6 |
 | `bootstrap`, `apply`, `restart`, `rollback`, `upgrade`, `node add`, `node remove`, `ns ensure` | `Rollout` | `command`, `applyId`, `result` (`ok`, `failed`, `refused`, `nothing`: went well without a step), `plan`, `refusals: [{code, what, why, fix}]`, `steps: [Step]`, `error?: {code, what, why, fix}` (what the run ended with, unless `ok`), `rollback?` | T3.8 |
 | `status`                    | `Status`       | below                                                                                             | T3.9  |
 | `ns`                        | `Namespaces`   | `through` (the frontend node that listed them), `namespaces: [{name, state, retentionMs, running?, managed: spec\|system\|unmanaged, change?: {action: create\|update, retentionMs}}]`; the spec's first in spec order, then the rest as listed; `state` `""` and `retentionMs` 0 for one not created; `running` absent when not counted | T3.9  |

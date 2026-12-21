@@ -57,15 +57,15 @@ func TestRestore(t *testing.T) {
 	mustWrite(t, h, applyA, wire.Write{Files: []wire.File{historyYAML, sharedEnv, role}, Remove: []string{limitsPath}})
 	after := state(t, h, paths...)
 
-	r, err := h.Restore(applyB, applyA)
+	r, err := h.Restore(applyB, wire.Restore{Snapshot: applyA, Paths: paths})
 	if err != nil || r.Snapshot != applyB || len(r.Written) != 3 || !slices.Equal(r.Removed, []string{sharedEnv.Path}) {
 		t.Errorf("restore = %+v, %v", r, err)
 	}
 	wantState(t, h, before, paths...)
-	if r, err := h.Restore(applyB, applyA); err != nil || !reflect.DeepEqual(r, wire.WriteResult{}) {
+	if r, err := h.Restore(applyB, wire.Restore{Snapshot: applyA, Paths: paths}); err != nil || !reflect.DeepEqual(r, wire.WriteResult{}) {
 		t.Errorf("restoring again = %+v, %v; want no change", r, err)
 	}
-	if _, err := h.Restore("20261124T140000Z-cccc", applyB); err != nil {
+	if _, err := h.Restore("20261124T140000Z-cccc", wire.Restore{Snapshot: applyB, Paths: paths}); err != nil {
 		t.Fatal(err)
 	}
 	wantState(t, h, after, paths...)
@@ -75,6 +75,33 @@ func wantState(t *testing.T, h Host, want []string, paths ...string) {
 	t.Helper()
 	if got := state(t, h, paths...); !slices.Equal(got, want) {
 		t.Errorf("state %q, want %q", got, want)
+	}
+}
+
+// TestRestorePaths: only the paths asked for come back, and only they go in the restore's
+// own snapshot; a path the snapshot does not hold is snapshot.missing, and nothing changes.
+func TestRestorePaths(t *testing.T) {
+	h := newWriteNode(t)
+	writeFile(t, filepath.Join(h.Root, historyYAML.Path), "old\n")
+	paths := []string{historyYAML.Path, sharedEnv.Path}
+	before := state(t, h, paths...)
+	mustWrite(t, h, applyA, wire.Write{Files: []wire.File{historyYAML, sharedEnv}})
+	after := state(t, h, paths...)
+
+	_, err := h.Restore(applyB, wire.Restore{Snapshot: applyA, Paths: []string{historyYAML.Path, limitsPath}})
+	var we *wire.Error
+	if !errors.As(err, &we) || we.Code != codeSnapshotMissing || !strings.Contains(we.Detail, limitsPath+": not in it") {
+		t.Errorf("a path not in the snapshot: err = %#v, want snapshot.missing", err)
+	}
+	wantState(t, h, after, paths...)
+
+	r, err := h.Restore(applyB, wire.Restore{Snapshot: applyA, Paths: []string{historyYAML.Path}})
+	if err != nil || !slices.Equal(r.Written, []string{historyYAML.Path}) {
+		t.Errorf("restore = %+v, %v", r, err)
+	}
+	wantState(t, h, []string{before[0], after[1]}, paths...)
+	if got := manifest(t, h, applyB).Entries; len(got) != 1 || got[0].Path != historyYAML.Path {
+		t.Errorf("the restore saved %+v, want only the path it changed", got)
 	}
 }
 
@@ -91,7 +118,7 @@ func TestRestoreNumericOwner(t *testing.T) {
 	if e := manifest(t, h, applyA).Entries[0]; e.Owner != fmt.Sprint(os.Getuid()) {
 		t.Fatalf("saved owner %q, want the uid", e.Owner)
 	}
-	if _, err := h.Restore(applyB, applyA); err != nil {
+	if _, err := h.Restore(applyB, wire.Restore{Snapshot: applyA, Paths: []string{historyYAML.Path}}); err != nil {
 		t.Error(err)
 	}
 	writeFile(t, filepath.Join(h.Etc, "passwd"), string(passwd))
@@ -118,7 +145,7 @@ func TestRestoreMissing(t *testing.T) {
 			mustWrite(t, h, applyA, wire.Write{Files: []wire.File{sharedEnv, historyYAML}})
 			c.spoil(t, h)
 			before := state(t, h, sharedEnv.Path, historyYAML.Path)
-			_, err := h.Restore(applyB, applyA)
+			_, err := h.Restore(applyB, wire.Restore{Snapshot: applyA, Paths: []string{sharedEnv.Path, historyYAML.Path}})
 			var we *wire.Error
 			if !errors.As(err, &we) || we.Code != codeSnapshotMissing || !strings.Contains(we.Detail, c.detail) {
 				t.Errorf("err = %#v, want snapshot.missing: %s", err, c.detail)
@@ -166,7 +193,7 @@ func TestSnapshotsPruned(t *testing.T) {
 	if got := snapshots(t, h); len(got) != 10 || got[0] != id(2) || got[9] != id(11) {
 		t.Errorf("kept %q, want the newest ten", got)
 	}
-	if _, err := h.Restore(id(12), id(2)); err != nil {
+	if _, err := h.Restore(id(12), wire.Restore{Snapshot: id(2), Paths: []string{historyYAML.Path}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := snapshots(t, h); len(got) != 11 || got[0] != id(2) {
@@ -195,33 +222,38 @@ func TestWriteSweeps(t *testing.T) {
 	}
 }
 
-func restoreRequest(t *testing.T, applyID, snapshot string) string {
+func restoreRequest(t *testing.T, applyID, snapshot string, paths ...string) string {
 	t.Helper()
-	args, err := json.Marshal(wire.Restore{Snapshot: snapshot})
+	args, err := json.Marshal(wire.Restore{Snapshot: snapshot, Paths: paths})
 	must(t, err)
 	b, _ := json.Marshal(wire.Request{RunID: "r-1", ApplyID: applyID, By: "ssk@thinkpad", Args: args})
 	return string(b)
 }
 
 // TestRunRestore: through the op, only for the lease holder; ids that are not apply ids, or
-// are the same, are a bad request; the secret it restores is in neither the response nor the
-// log.
+// are the same, and no path, are a bad request; the secret it restores is in neither the
+// response nor the log.
 func TestRunRestore(t *testing.T) {
 	h := newWriteNode(t)
 	h.Now = func() time.Time { return t0 }
 	mustWrite(t, h, applyA, wire.Write{Files: []wire.File{sharedEnv}})
 	mustWrite(t, h, applyB, wire.Write{Remove: []string{sharedEnv.Path}})
 	const undo = "20261124T140000Z-cccc"
-	for _, ids := range [][2]string{{"", applyB}, {undo, "../../etc"}, {applyB, applyB}} {
-		if code, resp, _ := run(t, Env{Host: h, Root: true}, wire.OpRestore, restoreRequest(t, ids[0], ids[1])); code != ExitBadRequest || resp.Error.Code != codeBadRequest {
-			t.Errorf("%q: exit %d, %+v, want a bad request", ids, code, resp.Error)
+	for _, req := range []string{
+		restoreRequest(t, "", applyB, sharedEnv.Path),
+		restoreRequest(t, undo, "../../etc", sharedEnv.Path),
+		restoreRequest(t, applyB, applyB, sharedEnv.Path),
+		restoreRequest(t, undo, applyB),
+	} {
+		if code, resp, _ := run(t, Env{Host: h, Root: true}, wire.OpRestore, req); code != ExitBadRequest || resp.Error.Code != codeBadRequest {
+			t.Errorf("%s: exit %d, %+v, want a bad request", req, code, resp.Error)
 		}
 	}
-	if code, resp, _ := run(t, Env{Host: h, Root: true}, wire.OpRestore, restoreRequest(t, undo, applyB)); code != ExitNotOK || resp.Error.Code != codeLockLost {
+	if code, resp, _ := run(t, Env{Host: h, Root: true}, wire.OpRestore, restoreRequest(t, undo, applyB, sharedEnv.Path)); code != ExitNotOK || resp.Error.Code != codeLockLost {
 		t.Errorf("without the lease: exit %d, %+v", code, resp.Error)
 	}
 	leased(t, &h, "r-1")
-	code, resp, log := run(t, Env{Host: h, Root: true}, wire.OpRestore, restoreRequest(t, undo, applyB))
+	code, resp, log := run(t, Env{Host: h, Root: true}, wire.OpRestore, restoreRequest(t, undo, applyB, sharedEnv.Path))
 	if got := state(t, h, sharedEnv.Path); code != ExitOK || got[0] != "0600 "+string(sharedEnv.Content) {
 		t.Errorf("exit %d, %+v, restored %q", code, resp.Error, got)
 	}

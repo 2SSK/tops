@@ -203,19 +203,23 @@ func sameRoles(nodes []plan.NodePlan) error {
 // applyPage is the plan apply asks about, with a warning for each role it restarts that has
 // no other instance to take over.
 func applyPage(d *planDocument, g gate.Gate, st term.Style) string {
-	page := changesPage(d, st)
+	return changesPage(d, st) + alone(d.Nodes, g, st)
+}
+
+// alone warns of each role nodes restart that has no other instance to take over.
+func alone(nodes []plan.NodePlan, g gate.Gate, st term.Style) string {
+	var b strings.Builder
 	for _, role := range spec.Roles {
-		restarts := slices.ContainsFunc(d.Nodes, func(n plan.NodePlan) bool {
+		restarts := slices.ContainsFunc(nodes, func(n plan.NodePlan) bool {
 			return slices.ContainsFunc(n.Roles, func(r plan.RoleChange) bool {
 				return r.Role == role && r.Restart
 			})
 		})
 		if w := g.Alone(role); restarts && w != "" {
-			page += st.Mark(term.Warn) + " " + w + "\n"
+			b.WriteString(st.Mark(term.Warn) + " " + w + "\n")
 		}
-
 	}
-	return page
+	return b.String()
 }
 
 // confirm asks question before anything changes, or with --force the node's name; not is
@@ -237,7 +241,8 @@ func applyQuestion(env *fleet.Env, p *planDocument) string {
 	return fmt.Sprintf("apply to %s (%s: %s)?", env.Name, env.Cluster.Cluster, strings.Join(names, ", "))
 }
 
-// runApply runs a as p follows it, then says what it did.
+// runApply runs a as p follows it, then says what it did and, unless it only restarted, how
+// to undo it.
 func runApply(ctx context.Context, p *progress, a *rollout.Apply, doc *rolloutDocument, log *runlog.Run) error {
 	a.Began, a.Report = p.began, p.logged(log)
 	if err := p.follow(ctx, a.Run, doc); err != nil {
@@ -246,9 +251,16 @@ func runApply(ctx context.Context, p *progress, a *rollout.Apply, doc *rolloutDo
 	done := fmt.Sprintf("%d restarts", countOf(doc.Steps, func(s rollout.Step) bool {
 		return s.Action == "restart"
 	}))
-	if doc.Command == "apply" {
+	if doc.Command != "restart" {
 		done = fmt.Sprintf("%d nodes changed · %s", len(a.Targets), done)
 	}
 	_, _ = fmt.Fprintf(p.out, "\n%s %s %s done in %s · %s\n", p.style.Mark(term.OK), doc.Command, doc.ApplyID, p.now().Sub(p.start).Round(time.Second), done)
+	if doc.Command == "restart" {
+		return nil
+	}
+	if a.Restore != "" {
+		_, _ = fmt.Fprintf(p.out, "  rolled back %s; environments/%s still describes it, so plan shows it as pending: fix the spec too\n", a.Restore, doc.Env)
+	}
+	_, _ = fmt.Fprintf(p.out, "undo with: tops -e %s rollback %s\n", doc.Env, doc.ApplyID)
 	return nil
 }

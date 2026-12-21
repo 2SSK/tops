@@ -223,6 +223,9 @@ type rolling struct{ after error }
 func (rolling) Write(_ context.Context, _ int, w wire.Write) (wire.WriteResult, error) {
 	return wire.WriteResult{Written: []string{w.Files[0].Path}}, nil
 }
+func (rolling) Restore(_ context.Context, _ int, r wire.Restore) (wire.WriteResult, error) {
+	return wire.WriteResult{Written: r.Paths}, nil
+}
 func (rolling) Service(context.Context, int, wire.Service) (wire.UnitState, error) {
 	return wire.UnitState{}, nil
 }
@@ -230,8 +233,9 @@ func (rolling) AppendHistory(context.Context, int, wire.History) error   { retur
 func (rolling) Before(context.Context, string, string) ([]string, error) { return nil, nil }
 func (r rolling) After(context.Context, string, string) error            { return r.after }
 
-// runRolling runs command's plan d on c, with its output and its run log.
-func runRolling(ctx context.Context, t *testing.T, d *planDocument, c rolling, command string) (out, log string, doc *rolloutDocument, err error) {
+// runRolling runs command on targets of c, restoring a snapshot when restore is not "", with
+// its output and its run log.
+func runRolling(ctx context.Context, t *testing.T, targets []rollout.Target, restore string, c rolling, command string) (out, log string, doc *rolloutDocument, err error) {
 	t.Helper()
 	run, err := runlog.Open(t.TempDir(), "r-20261215T101500Z-9c1e", "lab", "tops-e2e", command, nil)
 	if err != nil {
@@ -240,7 +244,7 @@ func runRolling(ctx context.Context, t *testing.T, d *planDocument, c rolling, c
 	doc = newRollout(labEnv(t), command, "20261215T101500Z-9c1e")
 	now := func() time.Time { return time.Date(2026, 12, 15, 10, 15, 0, 0, time.UTC) }
 	var b bytes.Buffer
-	err = runApply(ctx, &progress{out: &b, style: term.Style{Unicode: true}, now: now}, &rollout.Apply{Targets: d.changing(), Calls: c, Gate: c, Now: now}, doc, run)
+	err = runApply(ctx, &progress{out: &b, style: term.Style{Unicode: true}, now: now}, &rollout.Apply{Targets: targets, Calls: c, Gate: c, Restore: restore, Now: now}, doc, run)
 	if cerr := run.Close(); cerr != nil {
 		t.Fatal(cerr)
 	}
@@ -251,15 +255,16 @@ func runRolling(ctx context.Context, t *testing.T, d *planDocument, c rolling, c
 	return b.String(), string(data), doc, err
 }
 
-// TestRunApply: each step on the page, in the run log and in the Rollout, then what changed.
+// TestRunApply: each step on the page, in the run log and in the Rollout, then what changed
+// and how to undo it.
 func TestRunApply(t *testing.T) {
 	_, d := historyChanges(t)
-	out, log, doc, err := runRolling(t.Context(), t, d, rolling{}, "apply")
+	out, log, doc, err := runRolling(t.Context(), t, d.changing(), "", rolling{}, "apply")
 	if err != nil {
 		t.Fatal(err)
 	}
 	contains(t, out, "\napply 20261215T101500Z-9c1e\n", " 0:00  ✓ vps-01    history    restart\n",
-		"\n✓ apply 20261215T101500Z-9c1e done in 0s · 2 nodes changed · 2 restarts\n")
+		"\n✓ apply 20261215T101500Z-9c1e done in 0s · 2 nodes changed · 2 restarts\nundo with: tops -e lab rollback 20261215T101500Z-9c1e\n")
 	if len(doc.Steps) != 8 || strings.Count(log, `"msg":"step"`) != 8 {
 		t.Errorf("%d steps in the Rollout, log:\n%s\nwant 8 in both: gate, write, restart, gate on two nodes", len(doc.Steps), log)
 	}
@@ -270,13 +275,13 @@ func TestRunApply(t *testing.T) {
 func TestRunApplyStops(t *testing.T) {
 	down := &term.UserError{Code: "rollout.role_unhealthy", What: "history on vps-01 is not back after 3m0s"}
 	_, d := historyChanges(t)
-	out, _, doc, err := runRolling(t.Context(), t, d, rolling{after: down}, "apply")
+	out, _, doc, err := runRolling(t.Context(), t, d.changing(), "", rolling{after: down}, "apply")
 	if codeOf(err) != down.Code || len(doc.Steps) != 4 || strings.Contains(out, "done in") {
 		t.Errorf("err %v, %d steps, page:\n%s", err, len(doc.Steps), out)
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(&term.UserError{Code: "lock.lost", What: "lost the lock"})
-	if _, _, _, err := runRolling(ctx, t, d, rolling{after: context.Canceled}, "apply"); codeOf(err) != "lock.lost" {
+	if _, _, _, err := runRolling(ctx, t, d.changing(), "", rolling{after: context.Canceled}, "apply"); codeOf(err) != "lock.lost" {
 		t.Errorf("err %v, want lock.lost", err)
 	}
 }

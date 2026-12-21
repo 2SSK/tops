@@ -36,7 +36,7 @@ func TestHelperRestore(t *testing.T) {
 	if c.tree(t) == before {
 		t.Fatal("the second apply changed nothing")
 	}
-	if r, err := c.apply(t, d, "20261124T140000Z-cccc").Restore(t.Context(), wire.Restore{Snapshot: "20261124T130000Z-bbbb"}); err != nil || len(r.Written) != 3 {
+	if r, err := c.apply(t, d, "20261124T140000Z-cccc").Restore(t.Context(), wire.Restore{Snapshot: "20261124T130000Z-bbbb", Paths: []string{files[0].Path, files[1].Path, files[2].Path}}); err != nil || len(r.Written) != 3 {
 		t.Fatalf("restore = %+v, %v", r, err)
 	}
 	if after := c.tree(t); after != before {
