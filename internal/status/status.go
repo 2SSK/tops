@@ -108,7 +108,7 @@ type Reached struct {
 // page shows all that is wrong, not only the first.
 func Read(ctx context.Context, c *spec.Cluster, nodes []Reached, through gate.Cluster, store Store) Status {
 	s := Status{Problems: []Problem{}, Datastore: store, Nodes: make([]Node, len(c.Nodes))}
-	views, serving := readViews(ctx, c, through)
+	views, serving := Views(ctx, c, through)
 	for i, n := range c.Nodes {
 		s.Nodes[i] = node(n, nodes[i], views, serving)
 	}
@@ -121,9 +121,9 @@ func Read(ctx context.Context, c *spec.Cluster, nodes []Reached, through gate.Cl
 	return s
 }
 
-// readViews is the cluster as each frontend node of c that serves sees it, in spec order,
-// and which of them serve. One that cannot be read gives no view.
-func readViews(ctx context.Context, c *spec.Cluster, through gate.Cluster) ([]cluster.View, map[string]bool) {
+// Views is the cluster as each frontend node of c that serves sees it, in spec order, and
+// which of them serve. One that cannot be read gives no view.
+func Views(ctx context.Context, c *spec.Cluster, through gate.Cluster) ([]cluster.View, map[string]bool) {
 	var views []cluster.View
 	serving := map[string]bool{}
 	for _, n := range c.Nodes {
@@ -206,20 +206,27 @@ func temporal(c *spec.Cluster, views []cluster.View) *Temporal {
 		}
 		t.Rings[role] = Ring{Expected: len(runs(c, role)), Members: members}
 	}
+	t.UnknownMembers = UnknownMembers(c, views)
+	return t
+}
+
+// UnknownMembers is every member of any of views' rings that no node of c runs, sorted.
+func UnknownMembers(c *spec.Cluster, views []cluster.View) []string {
+	unknown := []string{}
 	for _, v := range views {
 		for role, members := range v.Rings {
 			for _, m := range members {
 				known := slices.ContainsFunc(runs(c, role), func(n spec.Node) bool {
 					return member(n, role) == m
 				})
-				if !known && !slices.Contains(t.UnknownMembers, m) {
-					t.UnknownMembers = append(t.UnknownMembers, m)
+				if !known && !slices.Contains(unknown, m) {
+					unknown = append(unknown, m)
 				}
 			}
 		}
 	}
-	slices.Sort(t.UnknownMembers)
-	return t
+	slices.Sort(unknown)
+	return unknown
 }
 
 // ownedShards reads, through v's frontend, the shards each history host of v's ring owns.

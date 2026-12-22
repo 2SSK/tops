@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,15 +27,18 @@ const (
 	appliedFile = "/var/lib/tops/applied.json"
 )
 
-// Facts reads the files tops would write, the tops-owned directories, and the installed
-// releases, and Temporal's systemd units.
+// Facts reads the files tops would write, and those it last wrote, the tops-wned directories,
+// the installed releases, and Temporal's systemd units.
 func (h Host) Facts(ctx context.Context, args wire.FactsArgs) (wire.Facts, error) {
 	names, err := h.names()
 	if err != nil {
 		return wire.Facts{}, err
 	}
 	f := wire.Facts{Files: map[string]wire.FileState{}, Unknown: []string{}, Releases: []string{}}
-	for path, want := range args.Want {
+	if f.Applied, err = h.applied(); err != nil {
+		return wire.Facts{}, err
+	}
+	for path, want := range wanted(args.Want, f.Applied) {
 		if f.Files[path], err = h.fileState(path, want, names); err != nil {
 			return wire.Facts{}, err
 		}
@@ -54,10 +58,24 @@ func (h Host) Facts(ctx context.Context, args wire.FactsArgs) (wire.Facts, error
 	if f.Units, err = h.units(ctx); err != nil {
 		return wire.Facts{}, err
 	}
-	if f.Applied, err = h.applied(); err != nil {
-		return wire.Facts{}, err
-	}
 	return f, nil
+}
+
+// wanted is want, and each other path applied holds as tops last wrote it: drift, which
+// renders nothing, reads those against applied.json.
+func wanted(want map[string]string, applied *wire.Applied) map[string]string {
+	all := maps.Clone(want)
+	if all == nil {
+		all = map[string]string{}
+	}
+	if applied != nil {
+		for path, a := range applied.Files {
+			if _, ok := all[path]; !ok {
+				all[path] = a.SHA256
+			}
+		}
+	}
+	return all
 }
 
 // fileState reads one file. Its content travels only when it differs from what tops

@@ -1122,7 +1122,7 @@ ring members; exit 0/2/5.
 
 **Verify.** T4 acceptance row "Drift".
 
-**Pitfalls.** A role stopped by `node remove` is not drift: read its history record.
+**Pitfalls.** A role stopped by `node remove` is not drift: its `disable-now` takes it out of `applied.json`.
 
 **Done when.** Each finding type has an e2e row.
 

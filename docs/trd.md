@@ -649,11 +649,13 @@ lock and the gates still cover the whole environment. Re-running after any failu
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hand-edited file              | Live sha256 differs from `applied.json`                                                                                                     |
 | Managed file missing          | In `applied.json`, absent on disk                                                                                                           |
-| Role unit not as tops left it | Enabled role in `applied.json` stopped or disabled (and no `node remove` record), or a `temporal@` instance running that tops never enabled |
+| Role unit not as tops left it | Enabled role in `applied.json` stopped or disabled, or a `temporal@` instance running or enabled that tops never enabled (`node remove`'s `disable-now` takes its roles out of `applied.json`) |
 | Binary not the applied one    | `/proc/<pid>/exe` of a role differs from `current`                                                                                          |
 | Unknown ring member           | `DescribeCluster` members not in the spec                                                                                                   |
 
-Exit 0 clean, 2 drift, 5 a node unreachable. `plan` shows the same findings inline, marked `drift`.
+`facts` reads every path `applied.json` holds against the sha256 recorded there, so drift needs no render. Exit 0
+clean, 2 drift, 5 a node unreachable or no frontend serving (5 wins). `plan` shows the file findings inline,
+marked `drift`; `apply` rewrites the files, and each unit finding names its own fix.
 
 ## Persistence identity
 

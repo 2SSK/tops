@@ -548,22 +548,33 @@ undo with: tops -e lab rollback <new-id>
 
 Lock: no. Nodes: Connect. No rendering: compares live facts with `applied.json` and the rings with the spec.
 
-| Result                        | Code                     | Exit |
-| ----------------------------- | ------------------------ | ---- |
-| No drift                      | -                        | 0    |
-| Drift                         | `pending.drift`          | 2    |
-| A node unreachable            | `unhealthy.unreachable`  | 5    |
+| Result                                     | Code                     | Exit |
+| ------------------------------------------ | ------------------------ | ---- |
+| No drift                                   | -                        | 0    |
+| Drift                                      | `pending.drift`          | 2    |
+| A node unreachable, or no frontend serving | `unhealthy.unreachable`  | 5    |
+
+Exit 5 wins over 2: a check that could not read everything is not a clean one. The page still shows the drift
+it found.
 
 ```
 <env> (<cluster>)  <n> nodes
 
 ✓ <node>  no drift
 ✗ <node>  ~ <path>  edited since <apply-id>
-          - temporal@<role>  stopped outside tops (was active)
+          - <path>  deleted since <apply-id>
+          - temporal@<role>  stopped outside tops (now <state>): tops -e <env> restart <role> --node <node>
+          - temporal@<role>  disabled outside tops: systemctl enable temporal@<role> on <node>
+          + temporal@<role>  enabled or started outside tops (now <state>): systemctl disable --now temporal@<role> on <node>
+          ~ temporal@<role>  runs <release>, not current <release>: tops -e <env> restart <role> --node <node>
+✗ <node>  unreachable: <error>
 ✓ rings   no unknown members
 
-drift on <k> node(s). restore with: tops -e <env> apply
+drift on <k> node(s). restore the files with: tops -e <env> apply
 ```
+
+`apply` writes files: it does not start, enable or stop a role it already enabled, so each unit line says its
+own fix. A role `node remove` stopped is not drift: its `disable-now` took the role out of `applied.json`.
 
 `--json`: `Drift`.
 
@@ -592,7 +603,7 @@ Lock: yes.
 2. Confirm: `take vps-03 out of the load balancer first. continue? [y/N]`.
 3. Stop its roles in reverse stage order (ui, worker, matching, history, frontend): `disable --now`, wait
    until it leaves its ring in every view and, for history, until all shards are owned elsewhere.
-4. History record (`node remove`, read by `drift` and `plan`); unlock; print: delete the node from
+4. History record (`node remove`, read by `plan`); unlock; print: delete the node from
    `cluster.yaml`, then `apply` (removes it from the others' firewall).
 
 | Failure                          | Code                         | Exit |

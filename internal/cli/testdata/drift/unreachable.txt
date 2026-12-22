@@ -1,0 +1,7 @@
+lab (tops-e2e)  3 nodes
+
+✓ vps-01  no drift
+✓ vps-02  no drift
+✗ vps-03  unreachable: dial tcp 10.80.0.13:22: connect: no route to host
+✗ rings   not read: no frontend serves
+

@@ -1,0 +1,13 @@
+lab (tops-e2e)  3 nodes
+
+✓ vps-01  no drift
+✗ vps-02  ~ /etc/temporal/dynamicconfig-history.yaml  edited since 20261023T140155Z-3b7d
+          - /etc/temporal/dynamicconfig-matching.yaml  deleted since 20261023T140155Z-3b7d
+          - temporal@history  stopped outside tops (now inactive): tops -e lab restart history --node vps-02
+          - temporal@matching  disabled outside tops: systemctl enable temporal@matching on vps-02
+✗ vps-03  ~ temporal@frontend  runs 1.30.2, not current 1.31.3: tops -e lab restart frontend --node vps-03
+          + temporal@worker  enabled or started outside tops (now active): systemctl disable --now temporal@worker on vps-03
+✗ rings   unknown 10.80.0.14:7234: the spec runs no role there
+
+drift on 2 node(s). restore the files with: tops -e lab apply
+unknown ring members: stop Temporal there, or add them to the spec

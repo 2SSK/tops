@@ -1,0 +1,8 @@
+lab (tops-e2e)  3 nodes
+
+✓ vps-01  no drift
+✓ vps-02  no drift
+✓ vps-03  no drift
+✓ rings   no unknown members
+
+no drift

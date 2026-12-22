@@ -392,7 +392,7 @@ type File struct {
 }
 
 type Facts struct {
-	Files    map[string]FileState `json:"files"`   // {sha256, mode, owner, group, exists, content?}; content only when sha256 != want
+	Files    map[string]FileState `json:"files"`   // {sha256, mode, owner, group, exists, content?}: every wanted path, and every other path applied.json holds, against its sha256 there; content only when sha256 != that
 	Unknown  []string             `json:"unknown"` // files in tops-owned dirs that tops did not render
 	Current  string               `json:"current"` // target of /opt/temporal/current
 	Releases []string             `json:"releases"`
@@ -400,7 +400,7 @@ type Facts struct {
 	Firewall *Firewall            `json:"firewall,omitempty"` // T6
 	Applied  *Applied             `json:"applied"` // nil = never managed by tops
 	Lock     *Lease               `json:"lock"`
-	Removed  *History             `json:"removed,omitempty"` // last node-remove record
+	Removed  *History             `json:"removed,omitempty"` // last node-remove record (T6.6): plan's refused.node_stopped
 }
 
 type UnitState struct {
@@ -828,7 +828,7 @@ one document on stdout per run, also on failure. Fields are only added within a 
 | `status`                    | `Status`       | below                                                                                             | T3.9  |
 | `ns`                        | `Namespaces`   | `through` (the frontend node that listed them), `namespaces: [{name, state, retentionMs, running?, managed: spec\|system\|unmanaged, change?: {action: create\|update, retentionMs}}]`; the spec's first in spec order, then the rest as listed; `state` `""` and `retentionMs` 0 for one not created; `running` absent when not counted | T3.9  |
 | `rollback list`             | `ApplyHistory` | `applies: [{applyId, command, by, startedAt, nodes: [name], result, rollbackable, why?}]`         | T4.4  |
-| `drift`                     | `Drift`        | `drift` (bool), `nodes: [{name, reachable, files: [{path, finding}], units: [{unit, finding}], binary?}]`, `unknownMembers` | T4.5 |
+| `drift`                     | `Drift`        | `drift` (bool), `nodes: [{name, reachable, error?, applyId, release, files: [{path, finding: edited\|missing}], units: [{unit, finding: stopped\|disabled\|unmanaged\|binary, active, release?}]}]`, `ringsRead` (a frontend served), `unknownMembers` | T4.5 |
 | `promote`                   | `Promotion`    | `from`, `to`, `written: [{file, path, before, after}]`, `refused: [{path, reason}]`               | T4.6  |
 | `top`                       | `Top`          | `nodes: [{name, reachable, roles: [{role, top: Top, goHeapBytes, goMaxProcs}]}]`                 | T5.1  |
 | `audit`                     | `Audit`        | `windowMs`, `verdict` (`ok`, `warn`, `fail`), `closest?`, `layers: [{name, level, figures: {…}, advice, missing: [metric]}]` | T5.3 |

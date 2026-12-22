@@ -185,6 +185,36 @@ func TestFactsApplied(t *testing.T) {
 	}
 }
 
+// TestFactsAppliedFiles: facts also reads each path applied.json holds that it was not asked
+// for, against the sha256 tops wrote: its content travels only when it differs. A wanted
+// path is read against the wanted sha256.
+func TestFactsAppliedFiles(t *testing.T) {
+	h := factsNode(t)
+	writeApplied(t, h, `{
+		"applyId": "20261023T153012Z-7f3a",
+		"files": {
+			"/etc/temporal/history.yaml": {"sha256": "`+sha("as tops wrote it\n")+`", "mode": "0640", "owner": "root", "group": "temporal"},
+			"/etc/temporal/temporal.env": {"sha256": "`+sha("as tops wrote it\n")+`", "mode": "0600", "owner": "root", "group": "temporal"},
+			"/etc/temporal/gone.yaml": {"sha256": "`+sha("deleted since\n")+`", "mode": "0640", "owner": "root", "group": "temporal"}
+		},
+		"roles": ["history"],
+		"current": "/opt/temporal/releases/1.31.3"
+	}`)
+	got, err := h.Facts(t.Context(), wire.FactsArgs{Want: map[string]string{"/etc/temporal/history.yaml": sha("rendered\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]wire.FileState{
+		"/etc/temporal/history.yaml": {Exists: true, SHA256: sha("rendered\n"), Mode: "0640", Owner: "deploy", Group: "deploy"},
+		"/etc/temporal/temporal.env": {Exists: true, SHA256: sha("edited by hand\n"), Mode: "0600", Owner: "deploy", Group: "deploy",
+			Content: []byte("edited by hand\n")},
+		"/etc/temporal/gone.yaml": {Exists: false},
+	}
+	if !reflect.DeepEqual(got.Files, want) {
+		t.Errorf("got  %+v\nwant %+v", got.Files, want)
+	}
+}
+
 func remove(t *testing.T, h Host, name string) {
 	t.Helper()
 	if err := os.RemoveAll(filepath.Join(h.Root, name)); err != nil {

@@ -103,7 +103,7 @@ type FactsArgs struct {
 
 // Facts is what is on a node now, compare with what tops would write.
 type Facts struct {
-	Files    map[string]FileState `json:"files"`    // every path of FactsArgs.Want
+	Files    map[string]FileState `json:"files"`    // every path of FactsArgs.Want, and every other path Applied holds
 	Unknown  []string             `json:"unknown"`  // files in tops-owned dirs that tops did not render
 	Current  string               `json:"current"`  // target of /opt/temporal/current, "" if absent
 	Releases []string             `json:"releases"` // directories under /opt/temporal/releases
