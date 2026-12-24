@@ -243,13 +243,14 @@ merged per role):
 | By design  | `cluster`, `temporal.mirror`, `shards`, persistence, `ssh`, `access`, `nodes` (shown as a shape: node count, roles per node), pins | With `-v`; never affects the exit code |
 
 `tops promote <from> <to> [--only versions|namespaces|settings] [--partial] [-y]` writes the promotable
-values of `<from>` into `<to>`'s `cluster.yaml` and `overrides.yaml` through `yaml.Node` (comments and order
-kept), after showing the diff and asking. Rules: identity fields are never written; `temporal.version` is
-shown and never written, with the `tops -e <to> upgrade <v>` to run instead (D5); a key present in `<from>`'s
-overrides and absent in `<to>`'s is added, absent in `<from>` and present in `<to>` is removed; a key unknown
-to `<to>`'s minor refuses the promotion unless `--partial`. After writing, `<to>` is re-validated; on failure
-the original files are restored and the command exits 4. No node is contacted. The operator reviews
-`git diff`, commits, then runs `tops -e <to> plan`.
+values of `<from>` into `<to>`'s `cluster.yaml` and `overrides.yaml`, after showing the edits and asking. It
+finds each value through `yaml.Node` and edits only its lines in the file's text, never re-encoding it (yaml.v3
+would drop blank lines and reflow the rest), so comments and order stay. Rules: identity fields are never
+written; `temporal.version` is shown and never written, with the `tops -e <to> upgrade <v>` to run instead
+(D5); a key present in `<from>`'s overrides and absent in `<to>`'s is added, absent in `<from>` and present in
+`<to>` is removed, and the same holds for namespaces; a key unknown to `<to>`'s minor refuses the promotion
+unless `--partial`. After writing, `<to>` is re-validated; on failure the original files are restored and the
+command exits 4. No node is contacted. The operator reviews `git diff`, commits, then runs `tops -e <to> plan`.
 
 ### `init`
 

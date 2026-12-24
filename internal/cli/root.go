@@ -60,6 +60,7 @@ func NewRootCommand(opts *Options) *cobra.Command {
 	root.AddCommand(newValidateCommand(opts))
 	root.AddCommand(newKnobsCommand(opts))
 	root.AddCommand(newDiffCommand(opts))
+	root.AddCommand(newPromoteCommand(opts))
 	root.AddCommand(newInitCommand(opts))
 	root.AddCommand(newNodeCommand(opts))
 	root.AddCommand(newCapacityCommand(opts))

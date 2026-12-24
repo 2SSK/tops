@@ -1,0 +1,6 @@
+lab → staging
+  environments/staging/cluster.yaml
+    + namespaces.drills  24h
+  environments/staging/overrides.yaml
+    + frontend.namespaceRPS
+✓ wrote 2 files. review with: git diff environments/staging

@@ -1,0 +1,5 @@
+lab → staging
+  environments/staging/cluster.yaml
+    ~ temporal.cli  1.8.0 → 1.9.1
+  ! temporal.version 1.31.3 vs 1.31.1 not written: tops -e staging upgrade 1.31.3
+✓ wrote 1 file. review with: git diff environments/staging

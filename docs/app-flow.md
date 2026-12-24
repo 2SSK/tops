@@ -182,29 +182,36 @@ next: edit environments/qa/cluster.yaml, then tops -e qa validate
 
 Lock: no (files only). Nodes: no.
 
-1. Load both; compute the promotable diff restricted by `--only`.
+1. Load both, each valid; compute the promotable diff restricted by `--only`: `versions` is `temporal.cli`
+   (and `temporal.version`, shown), `namespaces` the namespaces, `settings` `temporal.logLevel` and the
+   overrides.
 2. Drop identity fields; `temporal.version` is shown and never written.
-3. Check every override key against `<to>`'s minor; unknown keys refuse unless `--partial`.
+3. Check every override key against `<to>`'s minor; unknown keys refuse unless `--partial` leaves them out.
 4. Show the edits per file; confirm (`write 2 files in environments/staging? [y/N]`).
-5. Write through `yaml.Node` (comments and order kept); re-validate `<to>`; restore the originals on
-   failure.
+5. Edit `<to>`'s files at the lines that change, found through `yaml.Node`: a scalar in place, a key added
+   under its mapping, a namespace item or an override entry removed, replaced or added after the last one, as
+   `<from>`'s file has it. Every other line, comments and blank lines included, stays. Re-validate `<to>`;
+   restore the originals on failure.
 
 | Failure                              | Code                         | Exit |
 | ------------------------------------ | ---------------------------- | ---- |
 | Nothing to promote                   | prints `nothing to promote`  | 0    |
 | A key unknown to `<to>`'s minor      | `refused.unknown_setting` (unless `--partial`) | 3 |
+| A flow mapping or list it would add to (`namespaces: [{…}]`) | `spec.unsupported`; nothing written | 4 |
 | `<to>` invalid after writing         | `spec.invalid`; files restored | 4  |
 | No TTY and no `-y`                   | `refused.no_tty`             | 3    |
 
 ```
 lab → staging
   environments/staging/cluster.yaml
-    ~ ui.version                 2.54.1 → 2.55.0
-    + namespaces[1] drills (24h)
+    ~ temporal.cli  1.8.0 → 1.9.1
+    + namespaces.drills  24h
+    - namespaces.legacy  24h
   environments/staging/overrides.yaml
     + frontend.namespaceRPS
   ! temporal.version 1.31.3 vs 1.30.7 not written: tops -e staging upgrade 1.31.3
-write 2 files? [y/N] y
+  · history.newKey left out: not a setting of staging's Temporal minor (--partial)
+write 2 files in environments/staging? [y/N] y
 ✓ wrote 2 files. review with: git diff environments/staging
 ```
 
