@@ -515,7 +515,7 @@ Through tunnels to the node's loopback; one lazy `grpc.ClientConn` per frontend 
 | Identity                | Same call: `cluster_name`, `cluster_id`, `history_shard_count`, `persistence_store`, `visibility_store`, `server_version`                                                   |
 | Shards per history host | `AdminService.DescribeHistoryHost{host_address: "<ip>:7234"}` -> `len(shard_ids)`                                                                                           |
 | Unit state, binary      | Helper `facts`: `temporal@<role>` units, `/proc/<MainPID>/exe`                                                                                                              |
-| Resource use            | Helper `top`: the unit's cgroup v2 files (path from `/proc/<MainPID>/cgroup`); `memory_heap`, `gomaxprocs`, `num_goroutines` from the role's metrics port                   |
+| Resource use            | Helper `top`: the unit's cgroup v2 files (path from `/proc/<MainPID>/cgroup`), `GOMEMLIMIT` from the role's env file; `memory_heap`, `gomaxprocs` from the role's metrics port |
 | Audit inputs            | Every role's metrics port and `:9100`, scraped twice `--window` apart, all in parallel                                                                                      |
 | CPU or heap profile     | `GET http://127.0.0.1:79xx/debug/pprof/{profile?seconds=N                                                                                                                   | heap}` through a tunnel |
 

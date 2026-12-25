@@ -1,0 +1,10 @@
+lab (tops-e2e)  top  3 nodes · cpu over 1s    13:13:20 UTC
+
+  node    role      cpu       weight  memory           high  max   heap / GOMEMLIMIT  procs  psi mem  oom  restarts
+  vps-01  frontend  1%        115     44M (27% high)   159M  168M  25M / 73MiB        2      0.00     0    0
+  vps-01  history   37%       209     470M (95% high)  491M  515M  240M / 270MiB      2      2.50     1    1
+  vps-01  matching  1%        62      35M (47% high)   74M   80M   -                  -      0.00     0    0
+  vps-01  worker    inactive  -       -                -     -     -                  -      -        -    3
+  vps-03  frontend  1%        115     36M              -     -     21M / -            1      0.00     0    0
+
+✗ vps-02  unreachable: dial tcp 10.80.0.12:22: connect: no route to host

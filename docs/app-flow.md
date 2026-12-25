@@ -637,14 +637,24 @@ Output: steps as `apply`, plus `schema temporal 1.18 → 1.19 · temporal_visibi
 
 ### `tops -e <env> top [--node N] [--role R] [-w N]` (T5.1)
 
-Helper `top` per unit (cgroup files sampled over 1 s) plus `memory_heap` and `gomaxprocs` from each role's
-metrics port. `-w` refreshes in place on a TTY (plain repeated blocks otherwise). Exit 0; 5 if a node is
-unreachable.
+Lock: no. Nodes: Connect. Helper `top` per node: each role unit's cgroup v2 files, found through
+`/proc/<MainPID>/cgroup`, CPU sampled over 1 s, and `GOMEMLIMIT` from the role's env file; then `memory_heap`
+and `gomaxprocs` from each running role's metrics port, scraped through the node's SSH connection. `-w N` reads
+again every N seconds until Ctrl-C (exit 0): in place on a terminal, plain repeated blocks otherwise, one `Top`
+document per read with `--json`. Exit 0; 5 if a node is unreachable.
 
 ```
-  node    role      cpu   weight  memory              high    max     heap / GOMEMLIMIT  procs  psi mem  oom  restarts
-  <node>  <role>    <%>   <w>     <cur> (<pct>% high) <high>  <max>   <heap> / <lim>     <n>    <avg10>  <n>  <n>
+<env> (<cluster>)  top  <n> nodes · cpu over 1s    <HH:MM:SS> UTC
+
+  node    role      cpu    weight  memory             high    max     heap / GOMEMLIMIT  procs  psi mem  oom  restarts
+  <node>  <role>    <%>    <w>     <cur> (<pct>% high) <high>  <max>   <heap> / <lim>     <n>    <avg10>  <n>  <n>
+  <node>  <role>    <state> -      -                  -       -       -                  -      -        -    <n>
+
+✗ <node>  unreachable: <error>
 ```
+
+`high` and `max` are `-` when unset (`max` in the file); `(pct% high)` only when `memory.high` is set; `oom` is
+`memory.events` `oom_kill`; heap and procs are `-` when the metrics port did not answer (`metricsError` in JSON).
 
 `--json`: `Top`.
 

@@ -165,3 +165,8 @@ func (n *Node) ListHistory(ctx context.Context, limit int) ([]wire.History, erro
 	res, err := nodeOp[wire.HistoryResult](ctx, n, wire.OpHistory, wire.HistoryArgs{Action: wire.HistoryList, Limit: limit})
 	return res.Records, err
 }
+
+// Top is the resource use of role units on the node, their CPU sampled over args' sample.
+func (n *Node) Top(ctx context.Context, args wire.TopArgs) (wire.TopResult, error) {
+	return nodeOp[wire.TopResult](ctx, n, wire.OpTop, args)
+}

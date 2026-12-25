@@ -55,6 +55,7 @@ var handlers = map[wire.Op]handler{
 	wire.OpRestore:  restore,
 	wire.OpService:  service,
 	wire.OpHistory:  history,
+	wire.OpTop:      top,
 }
 
 // Run executes one op: it reads one request from stdin, writes one response to stdout,
@@ -318,4 +319,15 @@ func decodeArgs(args json.RawMessage, v any) error {
 		return badRequest("args", err)
 	}
 	return nil
+}
+
+func top(ctx context.Context, env Env, req wire.Request) (any, error) {
+	var a wire.TopArgs
+	if err := decodeArgs(req.Args, &a); err != nil {
+		return nil, err
+	}
+	if err := checkTop(a); err != nil {
+		return nil, badRequest("args", err)
+	}
+	return env.Host.Top(ctx, a)
 }

@@ -108,25 +108,17 @@ func (h Host) lower(d *wire.Detected, dir, file string, read func(string) (float
 // cgroupDirs returns PID 1's cgroup and each of its ancestors, relative to the mount:
 // "/a/b", "/a", "/".
 func (h Host) cgroupDirs() ([]string, error) {
-	b, err := os.ReadFile(filepath.Join(h.Proc, "1", "cgroup"))
+	p, err := h.cgroupOf(1)
 	if err != nil {
-		return nil, fmt.Errorf("read PID 1's cgroup: %w", err)
+		return nil, err
 	}
-	for line := range strings.Lines(string(b)) {
-		// cgroup v2 is the line "0::<path>".
-		p, ok := strings.CutPrefix(strings.TrimSpace(line), "0::")
-		if !ok {
-			continue
-		}
-		var dirs []string
-		for d := path.Clean(p); ; d = path.Dir(d) {
-			dirs = append(dirs, d)
-			if d == "/" {
-				return dirs, nil
-			}
+	var dirs []string
+	for d := path.Clean(p); ; d = path.Dir(d) {
+		dirs = append(dirs, d)
+		if d == "/" {
+			return dirs, nil
 		}
 	}
-	return nil, errors.New("PID 1 is not in a cgroup v2 hierarchy")
 }
 
 // readFile returns a cgroup file's content without surrounding space. ok is false when

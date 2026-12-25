@@ -350,7 +350,7 @@ type Event struct {
 | `restore`  | `{ "snapshot": "<apply-id>", "paths": [path] }` (each in the snapshot, at least one)   | `WriteResult`                                | no       |
 | `service`  | `{ "unit": "temporal@history.service", "action": "start"\|"stop"\|"restart"\|"enable-now"\|"disable-now" }`; every start and restart runs `daemon-reload` first; needs an apply id, under which `enable-now` and `disable-now` record the role in `applied.json` | `UnitState`      | no       |
 | `history`  | `{ "action": "append", "record": History }`: fenced, needs an apply id, run and apply id from the request, a retry replaces the run's record; or `{ "action": "list", "limit": 20 }` (0 is 20, at most 100), unfenced | append `{}`; list `{ "records": [History] }`, newest apply id first | no |
-| `top`      | `{ "units": ["…"], "sampleMs": 1000 }`                                                 | `{ "units": {"<unit>": Top} }`               | no       |
+| `top`      | `{ "units": ["temporal@<role>.service"], "sampleMs": 1000 }` (0 is 1000, at most 10000); no apply id, no fence | `{ "units": {"<unit>": Top} }` | no       |
 | `journal`  | `{ "units": ["…"], "since", "until", "lines": 200, "grep": ["…"], "follow": bool }`    | `{ "count": n }`                             | `journal` |
 | `run` (v1.1) | `{ "role": "history" }`                                                              | `{ "exitCode": n }`                          | `output` |
 
@@ -418,7 +418,8 @@ type WriteResult struct {
 	Removed  []string `json:"removed"`
 }
 
-type Top struct {
+type Top struct { // a unit that does not run has only active, nRestarts, since, goMemLimit
+	Active           string           `json:"active"` // systemd ActiveState
 	CPUPercentOfCore float64          `json:"cpuPercentOfCore"`
 	CPUWeight        int              `json:"cpuWeight"`
 	CPUPressure10    float64          `json:"cpuPressureAvg10"`
@@ -430,7 +431,7 @@ type Top struct {
 	Events           map[string]int64 `json:"events"` // memory.events: high, max, oom, oom_kill
 	NRestarts        int              `json:"nRestarts"`
 	Since            time.Time        `json:"since"`
-	GoMemLimit       string           `json:"goMemLimit"`
+	GoMemLimit       string           `json:"goMemLimit"` // GOMEMLIMIT in /etc/temporal/<role>.env, "" if unset
 }
 
 type Stage struct {
@@ -830,7 +831,7 @@ one document on stdout per run, also on failure. Fields are only added within a 
 | `rollback list`             | `ApplyHistory` | `applies: [{applyId, command, by, startedAt, nodes: [name], result, rollbackable, why?}]`         | T4.4  |
 | `drift`                     | `Drift`        | `drift` (bool), `nodes: [{name, reachable, error?, applyId, release, files: [{path, finding: edited\|missing}], units: [{unit, finding: stopped\|disabled\|unmanaged\|binary, active, release?}]}]`, `ringsRead` (a frontend served), `unknownMembers` | T4.5 |
 | `promote`                   | `Promotion`    | `from`, `to`, `written` (bool), `files: [{file, edits: [{path, action: add\|change\|remove, was?, now?}]}]`, `version?: {from, to}` (not written), `skipped: [key]` (`--partial`) | T4.6  |
-| `top`                       | `Top`          | `nodes: [{name, reachable, roles: [{role, top: Top, goHeapBytes, goMaxProcs}]}]`                 | T5.1  |
+| `top`                       | `Top`          | `nodes: [{name, reachable, error?, roles: [{role, top: Top, goHeapBytes, goMaxProcs, metricsError?}]}]` | T5.1  |
 | `audit`                     | `Audit`        | `windowMs`, `verdict` (`ok`, `warn`, `fail`), `closest?`, `layers: [{name, level, figures: {…}, advice, missing: [metric]}]` | T5.3 |
 | `pprof`                     | `Profile`      | `node`, `role`, `kind`, `seconds`, `path`, `bytes`                                               | T5.4  |
 | `targets`                   | file-SD array  | no envelope                                                                                       | T5.6  |

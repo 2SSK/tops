@@ -28,6 +28,7 @@ const (
 	OpRestore  Op = "restore"
 	OpService  Op = "service"
 	OpHistory  Op = "history"
+	OpTop      Op = "top"
 )
 
 // Timeout is how long one op may take (TRD "Timeouts"): stage downloads releases, schema
@@ -367,4 +368,33 @@ type Change struct {
 	Effect       string `json:"effect,omitempty"`
 	BeforeSHA256 string `json:"beforeSha256,omitempty"` // "" for create
 	AfterSHA256  string `json:"afterSha256,omitempty"`
+}
+
+// TopArgs asks for the resource use of role units, their CPU sampled over SampleMs.
+type TopArgs struct {
+	Units    []string `json:"units"`    // temporal@<role>.service
+	SampleMs int      `json:"sampleMs"` // 0 is 1000, at most 10000
+}
+
+// TopResult is each unit's resource use, by unit.
+type TopResult struct {
+	Units map[string]Top `json:"units"`
+}
+
+// Top is one unit's resource use, from its cgroup v2 files. A unit that does not run has
+// only Active, NRestarts and Since.
+type Top struct {
+	Active           string           `json:"active"`           // systemd ActiveState
+	CPUPercentOfCore float64          `json:"cpuPercentOfCore"` // over the sample: 150 is one and a half cores
+	CPUWeight        int              `json:"cpuWeight"`
+	CPUPressure10    float64          `json:"cpuPressureAvg10"` // cpu.pressure, "some"
+	MemCurrent       int64            `json:"memCurrentBytes"`
+	MemPeak          int64            `json:"memPeakBytes"`
+	MemHigh          int64            `json:"memHighBytes"`     // 0: max, unset
+	MemMax           int64            `json:"memMaxBytes"`      // 0: max, unset
+	MemPressure10    float64          `json:"memPressureAvg10"` // memory.pressure, "some"
+	Events           map[string]int64 `json:"events"`           // memory.events: low, high, max, oom, oom_kill, ...
+	NRestarts        int              `json:"nRestarts"`
+	Since            time.Time        `json:"since"`
+	GoMemLimit       string           `json:"goMemLimit"` // GOMEMLIMIT in the role's env file, "" if unset
 }
