@@ -660,12 +660,38 @@ document per read with `--json`. Exit 0; 5 if a node is unreachable.
 
 ### `tops -e <env> logs [--node N] [--role R] [-f] [-E|--warn] [-q] [-g text] [-t since] [-s] [-n N] [--raw]` (T5.2)
 
-Helper `journal` streamed from every selected unit; merged by timestamp (each node's own clock, noted in the
-header). `-s` prints a summary (count per level, top messages) instead of lines. `--raw` prints
-`JournalEntry` NDJSON; `--json` is `usage.invalid`. Ctrl-C ends `-f` cleanly with exit 0.
+Lock: no. Nodes: Connect. Helper `journal` on every selected node, its roles' units at once: `journalctl
+--output=json`, each line streamed back as an event. Without `-f`, every node's lines are merged by time, each
+node's by its own clock (said in the header), and printed in UTC; with `-f`, each line as it comes until Ctrl-C,
+which closes each helper's stdin: it stops journalctl and answers, exit 0.
+
+- `-n N`: the newest N lines of each node (default 200; with `-t`, all of its lines).
+- `-t D`: the last `30m`, `2h`, `1d`.
+- `-g text`: journalctl's `--grep` on the message, on the node, before `-n` (case-insensitive unless it has a
+  capital).
+- `-E`: error and worse; `--warn`: warn and worse; `-q`: no info line with a `lifecycle` or
+  `wf-task-queue-name` field (shards, queue processors and task queue managers starting and stopping: the bulk
+  of a healthy cluster's journal). These read Temporal's level from its JSON line, so they apply after `-n`.
+- `-s`: a summary instead of lines; not with `-f` or `--raw`. `--raw`: one `JournalEntry` per line;
+  `--json` is `usage.invalid`.
+
+A line that is not Temporal's JSON (systemd's own, a panic) prints as it is, at journald's priority. A node
+that cannot be read is named on stderr once the rest is out: `unhealthy.unreachable`, exit 5. A reader that
+goes away (`| head`) ends logs quietly.
 
 ```
+<env> (<cluster>)  logs  <role | every role> on <n nodes | node> · each node's own clock, UTC
+
 <MM-DD HH:MM:SS.mmm>  <node>  <role>  <LEVEL>  <msg>  <key=value …>
+```
+
+`-s`:
+
+```
+<n> lines from <first> to <last>  (error <n> · warn <n> · info <n>)
+
+  count  level  message
+  <n>    <lvl>  <msg>
 ```
 
 ### `tops -e <env> audit [-v] [--window 15s]` (T5.3)

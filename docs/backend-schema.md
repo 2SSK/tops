@@ -330,8 +330,8 @@ type Error struct {
 	Detail  string `json:"detail,omitempty"` // never secrets
 }
 
-type Event struct {
-	Kind string          `json:"kind"` // "journal", "progress", "output"
+type Event struct { // a streaming op writes each on its own line of stdout before its Response line
+	Kind string          `json:"kind"` // "journal"; "progress", "output" later
 	Data json.RawMessage `json:"data"`
 }
 ```
@@ -351,7 +351,7 @@ type Event struct {
 | `service`  | `{ "unit": "temporal@history.service", "action": "start"\|"stop"\|"restart"\|"enable-now"\|"disable-now" }`; every start and restart runs `daemon-reload` first; needs an apply id, under which `enable-now` and `disable-now` record the role in `applied.json` | `UnitState`      | no       |
 | `history`  | `{ "action": "append", "record": History }`: fenced, needs an apply id, run and apply id from the request, a retry replaces the run's record; or `{ "action": "list", "limit": 20 }` (0 is 20, at most 100), unfenced | append `{}`; list `{ "records": [History] }`, newest apply id first | no |
 | `top`      | `{ "units": ["temporal@<role>.service"], "sampleMs": 1000 }` (0 is 1000, at most 10000); no apply id, no fence | `{ "units": {"<unit>": Top} }` | no       |
-| `journal`  | `{ "units": ["…"], "since", "until", "lines": 200, "grep": ["…"], "follow": bool }`    | `{ "count": n }`                             | `journal` |
+| `journal`  | `{ "units": ["temporal@<role>.service"], "lines": 0, "sinceSeconds": 0, "grep": "", "follow": bool }`: lines 0 is 200 without sinceSeconds, all with it; at most 10000 lines, 30 days, a 256-byte pattern; no timeout, no fence; following ends when stdin ends | `{ "count": n }` | `journal` |
 | `run` (v1.1) | `{ "role": "history" }`                                                              | `{ "exitCode": n }`                          | `output` |
 
 ### Types
@@ -469,13 +469,13 @@ type SchemaTarget struct {
 }
 
 type JournalEntry struct {
-	TS     time.Time         `json:"ts"`
+	TS     time.Time         `json:"ts"`    // journald's __REALTIME_TIMESTAMP, the node's clock
 	Node   string            `json:"node"`  // added by the workstation
-	Unit   string            `json:"unit"`  // temporal@history.service
-	Level  string            `json:"level"`
+	Unit   string            `json:"unit"`  // temporal@history.service; UNIT for systemd's own line about it
+	Level  string            `json:"level"` // the helper's from PRIORITY; the workstation's from Temporal's JSON line
 	Msg    string            `json:"msg"`
-	Fields map[string]string `json:"fields"`
-	Raw    string            `json:"raw"`
+	Fields map[string]string `json:"fields"` // the JSON line's other fields, as text
+	Raw    string            `json:"raw"`    // MESSAGE as the unit wrote it
 }
 ```
 

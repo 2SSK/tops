@@ -18,7 +18,8 @@ func TestErrorIsAnError(t *testing.T) {
 }
 
 // TestTimeout: every op gets the TRD's 60 s, except stage, which downloads releases, schema,
-// which migrates the databases, and service, whose restart may stop for 90 s and start for 90.
+// which migrates the databases, service, whose restart may stop for 90 s and start for 90, and
+// journal, which follows until stdin ends: none.
 func TestTimeout(t *testing.T) {
 	for op, want := range map[Op]time.Duration{
 		OpHello:    time.Minute,
@@ -30,6 +31,9 @@ func TestTimeout(t *testing.T) {
 		OpWrite:    time.Minute,
 		OpRestore:  time.Minute,
 		OpService:  5 * time.Minute,
+		OpHistory:  time.Minute,
+		OpTop:      time.Minute,
+		OpJournal:  0,
 	} {
 		if got := Timeout(op); got != want {
 			t.Errorf("Timeout(%s) = %v, want %v", op, got, want)

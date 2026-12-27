@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/2SSK/tops/internal/term"
@@ -29,7 +31,22 @@ func cmdHelper(sha256 string, op wire.Op) string {
 // it run: a helper that runs out of time still answers why.
 const replyMargin = 15 * time.Second
 
-func timeout(op wire.Op) time.Duration { return wire.Timeout(op) + replyMargin }
+// timeout is how long the workstation waits for op; 0 is as long as it runs, for an op the
+// helper itself does not bound.
+func timeout(op wire.Op) time.Duration {
+	if wire.Timeout(op) == 0 {
+		return 0
+	}
+	return wire.Timeout(op) + replyMargin
+}
+
+// withTimeout is ctx bounded by op's timeout.
+func withTimeout(ctx context.Context, op wire.Op) (context.Context, context.CancelFunc) {
+	if limit := timeout(op); limit > 0 {
+		return context.WithTimeout(ctx, limit)
+	}
+	return context.WithCancel(ctx)
+}
 
 // errNoHelper: the node has no helper at that path yet; upload it.
 var errNoHelper = errors.New("the helper is not installed")
@@ -39,18 +56,86 @@ func (c *Client) call(ctx context.Context, sha256 string, op wire.Op, req wire.R
 	if err != nil {
 		return fmt.Errorf("encode the %s request: %w", op, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout(op))
+	ctx, cancel := withTimeout(ctx, op)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	err = c.run(ctx, cmdHelper(sha256, op), bytes.NewReader(in), &stdout, &stderr)
-	c.logHelper(op, stderr.Bytes())
+	return c.answer(op, err, stdout.Bytes(), stderr.Bytes(), result)
+}
+
+// stream runs a streaming op as call runs one: each event it writes goes to each as it
+// comes, and its last line is its response. Closing stop ends the op's stdin, which an op
+// that follows takes as its end: it then answers as any op does.
+func (c *Client) stream(ctx context.Context, sha256 string, op wire.Op, req wire.Request, stop <-chan struct{}, each func(wire.Event) error, result any) error {
+	in, err := json.Marshal(req)
+	if err != nil {
+		return fmt.Errorf("encode the %s request: %w", op, err)
+	}
+	ctx, cancel := withTimeout(ctx, op)
+	defer cancel()
+	stdin, w := io.Pipe()
+	end := sync.OnceFunc(func() { _ = w.Close() })
+	ran := make(chan struct{})
+	go func() {
+		_, _ = w.Write(in)
+		select {
+		case <-stop:
+		case <-ran:
+		}
+		end()
+	}()
+	out := &eventLines{each: each, failed: end}
+	var stderr bytes.Buffer
+	err = c.run(ctx, cmdHelper(sha256, op), stdin, out, &stderr)
+	close(ran)
+	if out.err != nil {
+		return out.err
+	}
+	return c.answer(op, err, append(out.last, out.buf...), stderr.Bytes(), result)
+}
+
+// eventLines splits a streaming op's stdout into lines: each event goes to each, the rest
+// is the response, the last line. When each fails, failed ends the op.
+type eventLines struct {
+	each      func(wire.Event) error
+	failed    func()
+	buf, last []byte
+	err       error // each's first error; no event after it is passed on
+}
+
+func (l *eventLines) Write(p []byte) (int, error) {
+	l.buf = append(l.buf, p...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		line := l.buf[:i]
+		var ev wire.Event
+		if json.Unmarshal(line, &ev) == nil && ev.Kind != "" {
+			if l.err == nil {
+				if l.err = l.each(ev); l.err != nil {
+					l.failed()
+				}
+			}
+		} else {
+			l.last = append(l.last[:0], line...)
+		}
+		l.buf = l.buf[i+1:]
+	}
+}
+
+// answer is a helper's answer to op, as it ran: err from the connection, its stdout and its
+// stderr, the result decoded into result.
+func (c *Client) answer(op wire.Op, err error, stdout, stderr []byte, result any) error {
+	c.logHelper(op, stderr)
 	var exit *ssh.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return err // the connection or the context, not the helper
 	}
 	var resp wire.Response
-	if err := json.Unmarshal(stdout.Bytes(), &resp); err != nil {
-		return c.noResponse(op, stdout.Len(), stderr.String(), exit)
+	if err := json.Unmarshal(stdout, &resp); err != nil {
+		return c.noResponse(op, len(stdout), string(stderr), exit)
 	}
 	if !resp.OK {
 		return c.helperError(op, resp.Error)
@@ -169,4 +254,23 @@ func (n *Node) ListHistory(ctx context.Context, limit int) ([]wire.History, erro
 // Top is the resource use of role units on the node, their CPU sampled over args' sample.
 func (n *Node) Top(ctx context.Context, args wire.TopArgs) (wire.TopResult, error) {
 	return nodeOp[wire.TopResult](ctx, n, wire.OpTop, args)
+}
+
+// Journal streams the journal of args' units on the node to each, oldest first: unit the
+// helper has sent what it found or, with follow, unitl stop is closed.
+func (n *Node) Journal(ctx context.Context, args wire.JournalArgs, stop <-chan struct{}, each func(wire.JournalEntry) error) (wire.JournalResult, error) {
+	req := n.req
+	var err error
+	if req.Args, err = json.Marshal(args); err != nil {
+		return wire.JournalResult{}, fmt.Errorf("encode the journal args: %w", err)
+	}
+	var res wire.JournalResult
+	err = n.stream(ctx, n.SHA256, wire.OpJournal, req, stop, func(env wire.Event) error {
+		var e wire.JournalEntry
+		if err := json.Unmarshal(env.Data, &e); err != nil {
+			return fmt.Errorf("decode a journal entry from %s: %w", n.Node, err)
+		}
+		return each(e)
+	}, &res)
+	return res, err
 }

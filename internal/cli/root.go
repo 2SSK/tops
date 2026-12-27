@@ -72,6 +72,7 @@ func NewRootCommand(opts *Options) *cobra.Command {
 	root.AddCommand(newStatusCommand(opts))
 	root.AddCommand(newDriftCommand(opts))
 	root.AddCommand(newTopCommand(opts))
+	root.AddCommand(newLogsCommand(opts))
 	root.AddCommand(newNsCommand(opts))
 
 	// Cobra adds completion only to a root that has subcommands, so this comes last.

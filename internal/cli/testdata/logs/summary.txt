@@ -1,0 +1,7 @@
+5 lines from 12-25 14:35:47 to 12-25 14:35:47  (error 1 · warn 1 · info 3)
+
+  count  level  message
+  2      info   none
+  1      error  Queue reader unable to retrieve tasks
+  1      warn   Failed to cancel outstanding poller.
+  1      info   Started temporal@matching.service - Temporal matching.

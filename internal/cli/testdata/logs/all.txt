@@ -1,0 +1,5 @@
+12-25 14:35:47.050  vps-03  matching  INFO   Started temporal@matching.service - Temporal matching.
+12-25 14:35:47.100  vps-01  history   INFO   none  component=shard-engine  lifecycle=Started  shard-id=12
+12-25 14:35:47.200  vps-01  matching  WARN   Failed to cancel outstanding poller.  wf-task-queue-name=orders
+12-25 14:35:47.300  vps-02  history   ERROR  Queue reader unable to retrieve tasks  component=timer-queue-processor  error="shard status unknown"  shard-id=473
+12-25 14:35:47.400  vps-01  history   INFO   none  component=shard-engine  lifecycle=Stopped  shard-id=12

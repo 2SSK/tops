@@ -29,6 +29,7 @@ const (
 	OpService  Op = "service"
 	OpHistory  Op = "history"
 	OpTop      Op = "top"
+	OpJournal  Op = "journal"
 )
 
 // Timeout is how long one op may take (TRD "Timeouts"): stage downloads releases, schema
@@ -46,6 +47,9 @@ func Timeout(op Op) time.Duration {
 		// A restart stops for up to TimeoutStopSec (90 s), kills, and starts for up to
 		// TimeoutStartSec (90 s): systemd ends the job within this, so the fence outlives it.
 		return 5 * time.Minute
+	case OpJournal:
+		// Following a journal ends when the workstation closes stdin; it holds no fence.
+		return 0
 	}
 	return time.Minute
 }
@@ -397,4 +401,42 @@ type Top struct {
 	NRestarts        int              `json:"nRestarts"`
 	Since            time.Time        `json:"since"`
 	GoMemLimit       string           `json:"goMemLimit"` // GOMEMLIMIT in the role's env file, "" if unset
+}
+
+// Event is one line a streaming op writes on stdout before it response.
+type Event struct {
+	Kind string          `json:"kind"` // EventJournal
+	Data json.RawMessage `json:"data"`
+}
+
+// The kinds of event.
+const (
+	EventJournal = "journal" // Data is a journalEntry
+)
+
+// JournalArgs asks for the journal of role units: the newest Lines, or what they logged in
+// the last SinceSeconds, then, with Follow, each new line until stdin ends.
+type JournalArgs struct {
+	Units        []string `json:"units"`        // temporal@<role>.service
+	Lines        int      `json:"lines"`        // 0 is 200 without SinceSeconds, all of them with it
+	SinceSeconds int      `json:"sinceSeconds"` // 0: no bound
+	Grep         string   `json:"grep"`         // journalctl --grep: a PCRE2 pattern on the message, case-insensitive unless it has a capital
+	Follow       bool     `json:"follow"`
+}
+
+// JournalResult is how many entires the op streamed.
+type JournalResult struct {
+	Count int `json:"count"`
+}
+
+// JournalEntry is one line of a unit's journal: the time and priority journald gave it, and
+// its message. internal/journal reads Temporal's JSON lines for their level, msg and fields.
+type JournalEntry struct {
+	TS     time.Time         `json:"ts"`
+	Node   string            `json:"node"` // added by the workstation
+	Unit   string            `json:"unit"` // temporal@history.service
+	Level  string            `json:"level"`
+	Msg    string            `json:"msg"`
+	Fields map[string]string `json:"fields"`
+	Raw    string            `json:"raw"` // the message as the unit wrote it
 }

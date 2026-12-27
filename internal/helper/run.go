@@ -56,6 +56,7 @@ var handlers = map[wire.Op]handler{
 	wire.OpService:  service,
 	wire.OpHistory:  history,
 	wire.OpTop:      top,
+	wire.OpJournal:  journal,
 }
 
 // Run executes one op: it reads one request from stdin, writes one response to stdout,
@@ -74,8 +75,11 @@ func Run(ctx context.Context, op wire.Op, env Env) int {
 		return env.reply(op, req.RunID, nil, badRequest("op", fmt.Errorf("unknown op %q", op)))
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, wire.Timeout(op))
-	defer cancel()
+	if limit := wire.Timeout(op); limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
+	}
 
 	result, err := handle(ctx, env, req)
 	if err != nil {
@@ -295,6 +299,15 @@ func (env Env) reply(op wire.Op, runID string, result any, opErr *wire.Error) in
 	}
 }
 
+// emit writes one event of a streaming op on stdout, before its response.
+func (env Env) emit(kind string, data any) error {
+	b, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(env.Stdout).Encode(wire.Event{Kind: kind, Data: b})
+}
+
 func badRequest(what string, err error) *wire.Error {
 	return &wire.Error{Code: codeBadRequest, Message: what + ": " + err.Error()}
 }
@@ -330,4 +343,15 @@ func top(ctx context.Context, env Env, req wire.Request) (any, error) {
 		return nil, badRequest("args", err)
 	}
 	return env.Host.Top(ctx, a)
+}
+
+func journal(ctx context.Context, env Env, req wire.Request) (any, error) {
+	var a wire.JournalArgs
+	if err := decodeArgs(req.Args, &a); err != nil {
+		return nil, err
+	}
+	if err := checkJournal(a); err != nil {
+		return nil, badRequest("args", err)
+	}
+	return env.Host.Journal(ctx, a, env.Stdin, func(e wire.JournalEntry) error { return env.emit(wire.EventJournal, e) })
 }

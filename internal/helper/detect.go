@@ -26,21 +26,22 @@ const cgroupMount = "/sys/fs/cgroup"
 // mount, /etc, the number of CPUs PID 1 may run on, and whether the kernel clock is
 // synchronised, and systemd.
 type Host struct {
-	Root     string
-	Proc     string
-	Cgroup   string
-	Etc      string
-	Affinity func() (int, error)
-	Clock    func() (bool, error)
-	Systemd  func(ctx context.Context) (Systemd, error)
-	AddUser  func(ctx context.Context, name, home string) error // useradd --system
-	HTTP     *http.Client                                       // stage's downloads
-	Stall    time.Duration                                      // a download with no data for this long fails
-	Now      func() time.Time                                   // the node's clock, which leases run on
+	Root       string
+	Proc       string
+	Cgroup     string
+	Etc        string
+	Affinity   func() (int, error)
+	Clock      func() (bool, error)
+	Systemd    func(ctx context.Context) (Systemd, error)
+	AddUser    func(ctx context.Context, name, home string) error // useradd --system
+	HTTP       *http.Client                                       // stage's downloads
+	Stall      time.Duration                                      // a download with no data for this long fails
+	Now        func() time.Time                                   // the node's clock, which leases run on
+	Journalctl string                                             // journal's journalctl
 }
 
 // System is the machine the helper runs on.
-var System = Host{Root: "/", Proc: "/proc", Cgroup: cgroupMount, Etc: "/etc", Affinity: pid1Affinity, Clock: clockSynced, Systemd: systemBus, AddUser: addUser, HTTP: &http.Client{}, Stall: time.Minute, Now: time.Now}
+var System = Host{Root: "/", Proc: "/proc", Cgroup: cgroupMount, Etc: "/etc", Affinity: pid1Affinity, Clock: clockSynced, Systemd: systemBus, AddUser: addUser, HTTP: &http.Client{}, Stall: time.Minute, Now: time.Now, Journalctl: "journalctl"}
 
 // Memory returns the effective memory in bytes: MemTotal, lowered by the memory.max of
 // PID 1's cgroup or of any ancestor visible from here.
