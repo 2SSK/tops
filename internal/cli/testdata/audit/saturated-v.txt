@@ -1,0 +1,51 @@
+lab (tops-e2e) audit  3 nodes  15s window
+
+  ! 4 layers need attention  start with the first marked line
+
+  ✗ frontend     39 req/s · p99 310ms · 0% errors                         clients wait or fail: look at the layers under it
+        vps-01  39 req/s · p99 310ms
+        vps-02  0 req/s · p99 -
+        vps-03  0 req/s · p99 -
+  ✗ history      109 tasks/s · p99 in queue 476ms                         behind: tasks wait in its queues
+        vps-01  56 tasks/s · p99 in queue 479ms
+        vps-02  54 tasks/s · p99 in queue 473ms
+  ✗ matching     88% matched at once · backlog 0, oldest 0ms              tasks wait for workers: the workers do not keep up
+        vps-01  0 polls matched, 0 at once
+        vps-02  417 polls matched, 369 at once
+        vps-03  0 polls matched, 0 at once
+  ✗ persistence  287 req/s · p99 165ms · 0% errors                        the database is slow or failing: look at vps-pg
+        vps-01 frontend  0.6 req/s · p99 48ms
+        vps-01 history  139 req/s · p99 171ms
+        vps-01 matching  0.7 req/s · p99 95ms
+        vps-01 worker  0.7 req/s · p99 98ms
+        vps-02 frontend  0.6 req/s · p99 96ms
+        vps-02 history  134 req/s · p99 160ms
+        vps-02 matching  8.3 req/s · p99 138ms
+        vps-02 worker  0.6 req/s · p99 98ms
+        vps-03 frontend  0.7 req/s · p99 98ms
+        vps-03 matching  0.9 req/s · p99 96ms
+  ✓ pools        busiest 0 of 5 in use throughout (vps-01 frontend main)  connections to spare
+        vps-01 frontend main  0 of 5 in use at most, 0 throughout
+        vps-01 frontend visibility  0 of 3 in use at most, 0 throughout
+        vps-01 history main  3 of 30 in use at most, 0 throughout
+        vps-01 history visibility  0 of 3 in use at most, 0 throughout
+        vps-01 matching main  0 of 30 in use at most, 0 throughout
+        vps-01 matching visibility  0 of 3 in use at most, 0 throughout
+        vps-01 worker main  0 of 3 in use at most, 0 throughout
+        vps-01 worker visibility  0 of 2 in use at most, 0 throughout
+        vps-02 frontend main  0 of 5 in use at most, 0 throughout
+        vps-02 frontend visibility  0 of 3 in use at most, 0 throughout
+        vps-02 history main  0 of 30 in use at most, 0 throughout
+        vps-02 history visibility  0 of 3 in use at most, 0 throughout
+        vps-02 matching main  0 of 30 in use at most, 0 throughout
+        vps-02 matching visibility  0 of 3 in use at most, 0 throughout
+        vps-02 worker main  0 of 3 in use at most, 0 throughout
+        vps-02 worker visibility  0 of 2 in use at most, 0 throughout
+        vps-03 frontend main  0 of 3 in use at most, 0 throughout
+        vps-03 frontend visibility  0 of 2 in use at most, 0 throughout
+        vps-03 matching main  0 of 20 in use at most, 0 throughout
+        vps-03 matching visibility  0 of 2 in use at most, 0 throughout
+
+  ✗ not read: vps-03 matching: scrape 127.0.0.1:9235: connection refused
+
+  details: tops -e lab audit -v    longer window: --window 60s

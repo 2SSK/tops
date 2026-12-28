@@ -696,21 +696,38 @@ goes away (`| head`) ends logs quietly.
 
 ### `tops -e <env> audit [-v] [--window 15s]` (T5.3)
 
-Every role's metrics port and node_exporter (T6) scraped twice, `--window` apart, in parallel; rates and
-quantiles from the deltas; one line per layer; the first marked line is where to look.
+Lock: no. Nodes: Connect. Every role's metrics port scraped twice, `--window` apart (5 s to 5 min), all at
+once, through each node's SSH connection (node_exporter's `:9100` joins with T6); rates and quantiles from the
+deltas, a counter that went down counting as a restart. One line per layer, in the order a request crosses
+them; the first marked line is where to look.
+
+| Layer       | Figures                                                       | Judged on                     |
+| ----------- | ------------------------------------------------------------- | ----------------------------- |
+| frontend    | requests/s and p99, long polls (`Poll*`, `GetWorkflowExecutionHistory`) left out; server errors | p99, error share |
+| history     | tasks/s, p99 of a task's time in its queue                    | p99                           |
+| matching    | polls matched at once, backlog and its oldest task            | share at once; a task older than the window warns |
+| persistence | every role's database calls/s, p99, unexpected errors         | p99, error share              |
+| pools       | the busiest SQL pool, in use through the window               | share of its max              |
+
+Thresholds are set between a healthy run at the reference rate and one at double the rate
+(`internal/audit/testdata/README.md`). A layer nothing crossed is idle (`·`); one no role exported the
+metrics of is missing, marked `!`, never healthy.
 
 | Result                     | Exit |
 | -------------------------- | ---- |
 | All layers ok              | 0    |
-| A layer warns or fails     | 0 (it is a report); `verdict` says which |
-| Scrape failed on a node    | 5    |
+| A layer warns or fails     | 0 (it is a report); `verdict` says how bad, `closest` where to look |
+| A role's metrics not read  | 5, after the report |
 
 ```
 <env> (<cluster>) audit  <n> nodes  <window> window
 
   <! n layers need attention  start with the first marked line | ✓ every layer healthy>
 
-  <mark> <layer>                <figures>                       <plain-words verdict>
+  <mark> <layer>  <figures>  <plain-words advice>
+        <-v: the figures per node and role>
+
+  ✗ not read: <node> <role>: <error>
 
   details: tops -e <env> audit -v    longer window: --window 60s
 ```

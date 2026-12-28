@@ -14,13 +14,13 @@ import (
 	"time"
 
 	"github.com/2SSK/tops/internal/fleet"
+	"github.com/2SSK/tops/internal/metrics"
 	"github.com/2SSK/tops/internal/remote"
 	"github.com/2SSK/tops/internal/render"
 	"github.com/2SSK/tops/internal/spec"
 	"github.com/2SSK/tops/internal/term"
 	"github.com/2SSK/tops/internal/wire"
 	dto "github.com/prometheus/client_model/go"
-	"github.com/prometheus/common/expfmt"
 	"github.com/spf13/cobra"
 	xterm "golang.org/x/term"
 )
@@ -221,29 +221,40 @@ func readNodeTop(ctx context.Context, node *remote.Node, n spec.Node, role strin
 	return out
 }
 
-// scrapeRuntime reads memory_heap and gomaxprocs from the metrics prot of a role, on the node
+// scrapeRuntime reads memory_heap and gomaxprocs from the metrics port of a role, on the node
 // dial reaches.
-func scrapeRuntime(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), port int) (int64, int, error) {
+func scrapeRuntime(ctx context.Context, dial dialFunc, port int) (int64, int, error) {
+	families, err := scrapeMetrics(ctx, dial, port)
+	if err != nil {
+		return 0, 0, err
+	}
+	return int64(gauge(families["memory_heap"])), int(gauge(families["gomaxprocs"])), nil
+}
+
+// dialFunc reaches an address from a node: remote.Node's DialContext.
+type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// scrapeMetrics reads every of the metrics port of a role, on the node dial reaches.
+func scrapeMetrics(ctx context.Context, dial dialFunc, port int) (metrics.Scrape, error) {
 	addr := "127.0.0.1:" + strconv.Itoa(port)
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, addr) }}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/metrics", nil)
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, 0, fmt.Errorf("scrape %s: %w", addr, err)
+		return nil, fmt.Errorf("scrape %s: %w", addr, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return 0, 0, fmt.Errorf("scrape %s: %s", addr, resp.Status)
+		return nil, fmt.Errorf("scrape %s: %s", addr, resp.Status)
 	}
-	var p expfmt.TextParser
-	families, err := p.TextToMetricFamilies(resp.Body)
+	families, err := metrics.Parse(resp.Body)
 	if err != nil {
-		return 0, 0, fmt.Errorf("scrape %s: %w", addr, err)
+		return nil, fmt.Errorf("scrape %s: %w", addr, err)
 	}
-	return int64(gauge(families["memory_heap"])), int(gauge(families["gomaxprocs"])), nil
+	return families, nil
 }
 
 // gauge is the value of a family's first metric, 0 when it has none.

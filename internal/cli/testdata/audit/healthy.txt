@@ -1,0 +1,11 @@
+lab (tops-e2e) audit  3 nodes  15s window
+
+  ✓ every layer healthy
+
+  ✓ frontend     22 req/s · p99 95ms · 0% errors                          answers promptly
+  ✓ history      58 tasks/s · p99 in queue 150ms                          keeping up
+  ✓ matching     100% matched at once · backlog 0, oldest 0ms             workers take tasks as they come
+  ✓ persistence  151 req/s · p99 48ms · 0% errors                         the database answers promptly
+  ✓ pools        busiest 1 of 30 in use throughout (vps-01 history main)  connections to spare
+
+  details: tops -e lab audit -v    longer window: --window 60s
