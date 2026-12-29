@@ -178,7 +178,15 @@ type result struct {
 // tops runs the binary under test on the fleet at root.
 func tops(t *testing.T, root string, args ...string) result {
 	t.Helper()
+	return topsIn(t, "", root, args...)
+}
+
+// topsIn is tops run in dir, for a command that writes to its working directory; "" is the
+// test's.
+func topsIn(t *testing.T, dir, root string, args ...string) result {
+	t.Helper()
 	cmd := exec.CommandContext(t.Context(), *topsBin, args...) //nolint:gosec // the binary under test
+	cmd.Dir = dir
 	cmd.Env = topsEnv(root, t.TempDir())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

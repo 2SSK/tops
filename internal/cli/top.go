@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
-	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -231,28 +229,16 @@ func scrapeRuntime(ctx context.Context, dial dialFunc, port int) (int64, int, er
 	return int64(gauge(families["memory_heap"])), int(gauge(families["gomaxprocs"])), nil
 }
 
-// dialFunc reaches an address from a node: remote.Node's DialContext.
-type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
-
-// scrapeMetrics reads every of the metrics port of a role, on the node dial reaches.
+// scrapeMetrics reads every metrics of the metrics port of a role, on the node dial reaches.
 func scrapeMetrics(ctx context.Context, dial dialFunc, port int) (metrics.Scrape, error) {
-	addr := "127.0.0.1:" + strconv.Itoa(port)
-	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) { return dial(ctx, network, addr) }}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/metrics", nil)
+	resp, err := getLoopback(ctx, dial, port, "/metrics")
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("scrape %s: %w", addr, err)
-	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("scrape %s: %s", addr, resp.Status)
-	}
 	families, err := metrics.Parse(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("scrape %s: %w", addr, err)
+		return nil, fmt.Errorf("scrape 127.0.0.1:%d: %w", port, err)
 	}
 	return families, nil
 }

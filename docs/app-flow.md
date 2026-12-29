@@ -736,13 +736,18 @@ metrics of is missing, marked `!`, never healthy.
 
 ### `tops -e <env> pprof <role> --node N [cpu|heap] [--seconds 30]` (T5.4)
 
-Tunnel to `127.0.0.1:79xx` on the node; CPU blocks for `--seconds` (said before it starts). Writes
-`./pprof-<node>-<role>-<kind>-<YYYYMMDDTHHMMSSZ>.pb.gz`.
+No lock and no helper: one SSH connection to the node, and a tunnel through it to the role's pprof port
+on `127.0.0.1:79xx`. `cpu` is the default; it samples for `--seconds` (1 to 300), said on stderr before it
+starts; `heap` is the memory in use now and takes no `--seconds`. The profile goes to a temporary file in
+the working directory, renamed once whole to `./pprof-<node>-<role>-<kind>-<YYYYMMDDTHHMMSSZ>.pb.gz`, so
+a profile cut short leaves nothing.
 
-| Failure                          | Code                         | Exit |
-| -------------------------------- | ---------------------------- | ---- |
-| Node does not run the role       | `usage.invalid` naming the node's roles | 4 |
-| Endpoint unreachable             | `ssh.tunnel_failed`          | 1    |
+| Failure                                         | Code                                    | Exit |
+| ----------------------------------------------- | --------------------------------------- | ---- |
+| No `--node`, not a role, not a profile, `--seconds` out of bounds or with heap | `usage.invalid` | 4 |
+| Node does not run the role                      | `usage.invalid` naming the node's roles | 4    |
+| Endpoint unreachable                            | `ssh.tunnel_failed`                     | 1    |
+| The port answers but not 200, or sends nothing  | `unexpected`, with what the port said   | 1    |
 
 ```
 · cpu profile of history on vps-01 for 30s …

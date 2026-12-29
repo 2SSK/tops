@@ -833,7 +833,7 @@ one document on stdout per run, also on failure. Fields are only added within a 
 | `promote`                   | `Promotion`    | `from`, `to`, `written` (bool), `files: [{file, edits: [{path, action: add\|change\|remove, was?, now?}]}]`, `version?: {from, to}` (not written), `skipped: [key]` (`--partial`) | T4.6  |
 | `top`                       | `Top`          | `nodes: [{name, reachable, error?, roles: [{role, top: Top, goHeapBytes, goMaxProcs, metricsError?}]}]` | T5.1  |
 | `audit`                     | `Audit`        | `nodes`, `windowMs`, `verdict` (`ok`, `warn`, `fail`: the worst layer's, missing as warn), `closest?` (the first layer that needs attention), `layers: [{name, level: ok\|idle\|warn\|fail\|missing, figures: {…}, summary, advice, missing: [metric], details: [line]}]`, `unread: [role]` | T5.3 |
-| `pprof`                     | `Profile`      | `node`, `role`, `kind`, `seconds`, `path`, `bytes`                                               | T5.4  |
+| `pprof`                     | `Profile`      | `node`, `role`, `profile` (`cpu`, `heap`; `kind` is the envelope's), `seconds` (0 for heap), `path` (absolute), `bytes` | T5.4  |
 | `targets`                   | file-SD array  | no envelope                                                                                       | T5.6  |
 | `logs --raw`                | NDJSON         | one `JournalEntry` per line, no envelope                                                          | T5.2  |
 
