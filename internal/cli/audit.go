@@ -40,12 +40,15 @@ func newAuditCommand(opts *Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "audit [-v] [--window 15s]",
 		Short: "Judge each layer from every role's metrics: where to look first",
-		Long: `Scrapes every role's metrics port twice, --window apart, and judges each layer a request
-		crosses (frontend, history, matching, persistence, the database pools) against thresholds measured on the
-		lab. The first marked line is where to look. It is a report: it exists 0 whatever it finds, 5 when a role's
-		metrics could not be read.`,
+		Long: `Scrapes every role's metrics port twice,
+  --window apart, and judges each layer a request
+  crosses (frontend, history, matching, persistence, the database
+  pools) against thresholds measured
+  on the lab. The first marked line is where to look. It is a
+  report: it exits 0 whatever it finds,
+  5 when a role's metrics could not be read.`,
 		Example: `  tops -e lab audit
-		tops -e lab audit -v --window 60s`,
+    tops -e lab audit -v --window 60s`,
 		GroupID: "look",
 		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {

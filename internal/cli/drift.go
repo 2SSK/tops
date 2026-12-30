@@ -28,9 +28,11 @@ func newDriftCommand(opts *Options) *cobra.Command {
 	return &cobra.Command{
 		Use:   "drift",
 		Short: "Find what changed behind tops' back: files, role units, binaries, ring members",
-		Long: `Compares each node with what tops last left there (applied.json), and the rings with the
-		spec. It renders nothing, locks nothing and changes nothing. Exits 2 on drift, 5 when a node
-		or the rings could not be read.`,
+		Long: `Compares each node with what tops last left
+  there (applied.json), and the rings with the
+  spec. It renders nothing, locks nothing and changes nothing. Exits
+  2 on drift, 5 when a node
+  or the rings could not be read.`,
 		GroupID: "look",
 		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {

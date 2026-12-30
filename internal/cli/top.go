@@ -60,13 +60,13 @@ func newTopCommand(opts *Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "top [--node N] [--role R] [-w N]",
 		Short: "Show each role's CPU, memory and Go heap against their limits",
-		Long: `Reads each role's cgroup (CPU over one second, memory
-  against memory.high and
-  memory.max, pressure, OOM kills) and its metrics port (Go heap, GOMAXPROCS). With
-  -w it reads
-  again every N seconds, in place on a terminal, until Ctrl-C.`,
+		Long: `Reads each role's cgroup (CPU over one
+  second, memory against memory.high and memory.max,
+  pressure, OOM kills) and its metrics port (Go heap, GOMAXPROCS).
+  With -w it reads again every
+  N seconds, in place on a terminal, until Ctrl-C.`,
 		Example: `  tops -e lab top
-		tops -e lab top --role history -w 5`,
+    tops -e lab top --role history -w 5`,
 		GroupID: "look",
 		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {

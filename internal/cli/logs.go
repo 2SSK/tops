@@ -40,11 +40,14 @@ func newLogsCommand(opts *Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs [--node N] [--role R] [-f] [-E|--warn] [-q] [-g text] [-t since] [-s] [-n N] [--raw]",
 		Short: "Show the roles' journals, every node's merged by time",
-		Long: `Reads each selected role's journal on every selected node and pritns them merged by time,
-		each node's by its own clock, in UTC. -n is the newest lines of each node; -E, --warn and -q filter
-		after them. -f follows unitl Ctrl-C.`,
-		Example: `  tops -e lab logs --role history -E -t 30m
-		tops -e lab logs -f -q`,
+		Long: `Reads each selected role's journal on every
+  selected node and prints them merged by time,
+  each node's by its own clock, in UTC. -n is the newest lines of
+  each node; -E, --warn and -q
+  filter after them. -f follows until Ctrl-C.`,
+		Example: `  tops -e lab logs --role history -E -t
+  30m
+    tops -e lab logs -f -q`,
 		GroupID: "look",
 		Args:    usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -54,9 +57,9 @@ func newLogsCommand(opts *Options) *cobra.Command {
 	fl := cmd.Flags()
 	fl.StringVar(&f.node, "node", "", "only this node")
 	fl.StringVar(&f.role, "role", "", "only this role")
-	fl.BoolVarP(&f.follow, "follow", "f", false, "print new lines as they come, unit Ctrl-C")
+	fl.BoolVarP(&f.follow, "follow", "f", false, "print new lines as they come, unitl Ctrl-C")
 	fl.BoolVarP(&f.filter.Errors, "errors", "E", false, "only errors and worse")
-	fl.BoolVar(&f.filter.Warn, "warn", false, "only errors and worse")
+	fl.BoolVar(&f.filter.Warn, "warn", false, "only warnings and worse")
 	fl.BoolVarP(&f.filter.Quiet, "quiet", "q", false, "hide shard, queue and task-queue lifecycle chatter")
 	fl.StringVarP(&f.grep, "grep", "g", "", "only lines that match this pattern (case-insensitive unless it has a capital)")
 	fl.StringVarP(&f.since, "since", "t", "", "only the lines of the last 30m, 2h, 1d...")

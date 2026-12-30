@@ -30,12 +30,15 @@ func newRestartCommand(opts *Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "restart <role> [--node N] | --all",
 		Short: "Restart a Temporal role, safely, one node at a time",
-		Long: `Refuses unless the role's ring is whole on every other node, and for history that
-		all shards are owned. Waits until the role is back in its ring (SERVING for frontend, 
-		owning shards for history) before the next node. Stops at the first that does not come back.`,
+		Long: `Refuses unless the role's ring is whole on
+  every other node, and for history that all
+  shards are owned. Waits until the role is back in its ring
+  (SERVING for frontend, owning shards
+  for history) before the next node. Stops at the first that does
+  not come back.`,
 		Example: `  tops -e lab restart history
-		tops -e lab restart matching --node vps-03
-		tops -e lab restart --all -y`,
+    tops -e lab restart matching --node vps-03
+    tops -e lab restart --all -y`,
 		GroupID: "change",
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {

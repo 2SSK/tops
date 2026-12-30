@@ -60,11 +60,13 @@ func newRollbackCommand(opts *Options) *cobra.Command {
 	rollback := &cobra.Command{
 		Use:   "rollback [list | <apply-id>]",
 		Short: "Bring back what a run changed, rolling as apply does; with no id, list the runs",
-		Long: `Restores each node's files from the run's snapshot: what restarted nothing at once, then 
-		each role it restarted, one node at a time between its gates. A unique preefix of the apply id
-		will do. The rollback is itself a run that can be rolled back.`,
-		Example: `  tops -e lab rollback 
-		tops -e lab rollback 20261023T1530`,
+		Long: `Restores each node's files from the run's
+  snapshot: what restarted nothing at once, then
+  each role it restarted, one node at a time between its gates. A
+  unique prefix of the apply id
+  will do. The rollback is itself a run that can be rolled back.`,
+		Example: `  tops -e lab rollback
+    tops -e lab rollback 20261023T1530`,
 		GroupID: "change",
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {

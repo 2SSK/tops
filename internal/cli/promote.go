@@ -28,15 +28,16 @@ func newPromoteCommand(opts *Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "promote <from> <to>",
 		Short: "Write one environment's proven values into another's files",
-		Long: `Writes what tops diff lists as promotable from <from> into
-		<to>'s cluster.yaml and
-		overrides.yaml, at the lines it changes: comments, blank lines and order stay. It
-		never writes
-		<to>'s identity, nor temporal.version: that is tops -e <to> upgrade. It validates
-		<to> after
-		writing, and puts the files back if that fails. No node is contacted.`,
+		Long: `Writes what tops diff lists as promotable
+  from <from> into <to>'s cluster.yaml and
+  overrides.yaml, at the lines it changes: comments, blank lines and
+  order stay. It never writes
+  <to>'s identity, nor temporal.version: that is tops -e <to>
+  upgrade. It validates <to> after
+  writing, and puts the files back if that fails. No node is
+  contacted.`,
 		Example: `  tops promote lab staging
-		tops promote lab staging --only settings,versions`,
+    tops promote lab staging --only settings,versions`,
 		GroupID: "spec",
 		Args:    usageArgs(cobra.ExactArgs(2)),
 		PreRunE: refuseEnv(opts),
