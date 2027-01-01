@@ -233,9 +233,12 @@ Prints the script. Dynamic completion reads files only, never SSH (design brief)
 
 ### `tops -e <env> targets [--job temporal|node]` (T5.6)
 
-Lock: no. Nodes: no (the spec is enough). One target per role instance on its metrics port; the `node` job
-(`:9100` on every node) from T6. Output: the file-SD JSON array, with or without `--json` (it is already
-JSON), so `tops -e lab targets > targets/lab.json` works.
+Lock: no. Nodes: no: the spec is enough, checked as `validate` checks its structure (`spec.invalid`, exit
+4), without `secrets.env`, so a monitoring host needs only the fleet repo. One group per role instance on
+its node's address and metrics port, labelled `job`, `env`, `cluster`, `node`, `role`; sorted by node, then
+role, one group per line, so a file written from it changes only where the spec did. `--job` is `temporal`
+until T6 adds `node` (`:9100` on every node); another is `usage.invalid`. Output: the file-SD JSON array,
+with or without `--json` (it is already JSON), so `tops -e lab targets > targets/lab.json` works.
 
 ## Change group
 

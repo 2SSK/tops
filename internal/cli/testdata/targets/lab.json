@@ -1,0 +1,12 @@
+[
+  {"targets":["10.80.0.11:9233"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-01","role":"frontend"}},
+  {"targets":["10.80.0.11:9234"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-01","role":"history"}},
+  {"targets":["10.80.0.11:9235"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-01","role":"matching"}},
+  {"targets":["10.80.0.11:9239"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-01","role":"worker"}},
+  {"targets":["10.80.0.12:9233"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-02","role":"frontend"}},
+  {"targets":["10.80.0.12:9234"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-02","role":"history"}},
+  {"targets":["10.80.0.12:9235"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-02","role":"matching"}},
+  {"targets":["10.80.0.12:9239"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-02","role":"worker"}},
+  {"targets":["10.80.0.13:9233"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-03","role":"frontend"}},
+  {"targets":["10.80.0.13:9235"],"labels":{"cluster":"tops-e2e","env":"lab","job":"temporal","node":"vps-03","role":"matching"}}
+]

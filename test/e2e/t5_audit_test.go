@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,17 +30,21 @@ func underLoad(t *testing.T, rate int) auditJSON {
 	if _, err := os.Stat(omes); err != nil {
 		t.Skipf("no omes at %s (T2.1b clones it): %v", omes, err)
 	}
+	omesReady(t)
 	load := exec.CommandContext(t.Context(), "go", "-C", omes, "run", "./cmd/omes", "run-scenario-with-worker", //nolint:gosec // fixed arguments
 		"--scenario", "workflow_with_single_noop_activity", "--language", "go",
 		"--run-id", "e2e-audit-"+strconv.Itoa(rate)+"-"+strconv.FormatInt(time.Now().Unix(), 10),
 		"--server-address", "10.80.0.11:7233", "--namespace", "default",
 		"--duration", "2m", "--max-iterations-per-second", strconv.Itoa(rate), "--max-concurrent", "200")
+	var out bytes.Buffer
+	load.Stdout, load.Stderr = &out, &out
 	if err := load.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
 		if err := load.Wait(); err != nil {
-			t.Errorf("omes at %d/s: %v", rate, err)
+			b := out.Bytes()
+			t.Errorf("omes at %d/s: %v; the end of its output:\n%s", rate, err, b[max(0, len(b)-4096):])
 		}
 	}()
 	time.Sleep(75 * time.Second)

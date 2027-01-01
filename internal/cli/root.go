@@ -57,6 +57,7 @@ func NewRootCommand(opts *Options) *cobra.Command {
 	root.SetCompletionCommandGroupID("integrate")
 
 	root.AddCommand(newVersionCommand(opts))
+	root.AddCommand(newTargetsCommand(opts))
 	root.AddCommand(newValidateCommand(opts))
 	root.AddCommand(newKnobsCommand(opts))
 	root.AddCommand(newDiffCommand(opts))
