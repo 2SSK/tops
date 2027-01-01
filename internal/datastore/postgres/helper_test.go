@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -241,5 +242,63 @@ func schemas(t *testing.T, c Config, step string, want map[string]string) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("%s: %v, want %v", step, got, want)
+	}
+}
+
+// TestHelperSessions: Temporal's role's sessions grouped by database, state and wait, a query
+// stuck on a lock among them; tops' own session and another role's are not.
+func TestHelperSessions(t *testing.T) {
+	c := startPostgres(t, "postgres:17.11")
+	limits(t, c) // wait until it is up
+	run(t, c, Persistence, "CREATE TABLE shards (id int)")
+	run(t, c, "postgres", "CREATE ROLE other LOGIN PASSWORD 'other'")
+
+	db := c
+	db.Database = Persistence
+	conn := func(c Config) *pgx.Conn {
+		conn, err := open(t.Context(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close(context.Background()) })
+		return conn
+	}
+	holder, waiter, other := conn(db), conn(db), c
+	_ = conn(c) // idle on the admin database
+	other.User, other.Password = "other", secret.New("other")
+	_ = conn(other)
+	if _, err := holder.Exec(t.Context(), "BEGIN; LOCK TABLE shards"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { // waits for the lock until the test ends
+		defer close(done)
+		_, _ = waiter.Exec(ctx, "SELECT * FROM shards")
+	}()
+	defer func() { cancel(); <-done }()
+
+	want := []Session{
+		{Database: "postgres", State: "idle", WaitEventType: "Client", WaitEvent: "ClientRead", Count: 1},
+		{Database: Persistence, State: "active", WaitEventType: "Lock", WaitEvent: "relation", Count: 1},
+		{Database: Persistence, State: "idle in transaction", WaitEventType: "Client", WaitEvent: "ClientRead", Count: 1},
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got, err := Sessions(t.Context(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldest := make([]time.Duration, len(got))
+		for i := range got {
+			oldest[i], got[i].Oldest = got[i].Oldest, 0
+		}
+		if slices.Equal(got, want) && oldest[1] > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sessions:\n%+v\nwant\n%+v", got, want)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

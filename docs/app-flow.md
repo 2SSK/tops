@@ -759,18 +759,29 @@ a profile cut short leaves nothing.
 
 ### `tops -e <env> investigate '<ui-url>'` (T5.5)
 
-1. Parse `/namespaces/<ns>/workflows/<id>[/<run>]` (URL-decoded; ids may contain `/`).
-2. Describe the execution; owning shard and history host; history summary (event counts, last events,
-   failures); pending activities; task queue pollers and backlog; visibility row; PostgreSQL sessions of
-   the Temporal role (`pg_stat_activity`: state, wait events); log lines from every role in the workflow's
-   time window that mention its id.
-3. Write `./investigate-<workflow>-<time>.md` and print it.
+No lock. Reaches every node it can, like `status`, and reads through the first frontend that
+answers.
 
-| Failure                    | Code / behaviour                                                         | Exit |
-| -------------------------- | ------------------------------------------------------------------------ | ---- |
-| Not a workflow URL         | `usage.invalid` with the expected shape                                   | 4    |
-| Workflow not found         | `investigate.not_found` (namespace and id as parsed)                      | 1    |
-| Datastore unreachable      | section says so; the report continues                                     | 0    |
+1. Parse `/namespaces/<ns>/workflows/<id>[/<run>]` wherever the UI is served, each segment
+   URL-decoded: the UI writes a `/` of an id as `%2F`; an id pasted with a bare `/` runs up to the
+   run id, the first UUID after it. No run is the latest run.
+2. Read, each section on its own: the execution (`DescribeWorkflowExecution`); its shard and
+   history host (`DescribeMutableState`, never forcing a reload); its history (every page: events by
+   type, the failed, timed-out and terminated ones with their message, the last 10); what it waits
+   on (the workflow task, activities with attempts and last failure, children); its task queue,
+   workflow and activity, with pollers and backlog (`DescribeTaskQueue` stats); its visibility row
+   beside the execution, to show visibility lagging; the PostgreSQL sessions of Temporal's role by
+   database, state and wait event (`pg_stat_activity`, no extension); every role's journal lines on
+   every node that mention the id, from a minute before its start to a minute after its close (or
+   now), the last 100 shown.
+3. Write `./investigate-<id>-<YYYYMMDDTHHMMSSZ>.md` (mode 0600; each character of the id that
+   does not belong in a file name as `_`), print it on stdout, `✓ wrote <file>` on stderr.
+
+| Failure                                  | Code / behaviour                                                   | Exit |
+| ---------------------------------------- | ------------------------------------------------------------------ | ---- |
+| Not a workflow URL, `--json`             | `usage.invalid` with the expected shape                            | 4    |
+| Workflow or run not found                | `investigate.not_found` (namespace, id and run as parsed); no file | 1    |
+| A source unreachable: no frontend answers, the datastore, a node's journal | its section says `could not read` and why; the report continues | 0 |
 
 `--json` is `usage.invalid` (the report is the document).
 
