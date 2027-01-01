@@ -6,6 +6,32 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+### Added
+
+- `tops -e <env> top [--node N] [--role R] [-w N]`: each role's cgroup on every node, found through its unit's main process: CPU over one second against its weight, memory against `memory.high` and `memory.max`, memory pressure, OOM kills and restarts; and from its metrics port the Go heap against `GOMEMLIMIT` and `GOMAXPROCS`. `-w` reads again every N seconds, in place on a terminal. `--json` prints a `Top` document per read.
+- `tops -e <env> logs`: each role's journal on every node, merged by time, each node by its own clock, printed in UTC; `-f` follows until Ctrl-C. `-n` the newest lines of each node, `-t` the last 30m, 2h, 1d; `-g` greps on the node; `-E` errors and worse, `--warn` warnings and worse, `-q` without Temporal's shard and task-queue chatter; `-s` counts lines per level and lists the most frequent messages; `--raw` prints one JSON entry per line. A node that cannot be read is named once the rest is out, exit 5.
+- `tops -e <env> audit [-v] [--window 15s]`: every role's metrics port scraped twice, a window apart, and one line per layer a request crosses (frontend, history, matching, persistence, the database pools) against thresholds measured on the lab at 5 and 10 workflows/s. Long polls are left out of the frontend's latency; a counter that went down is a restart, not a negative rate; a layer no role exported is missing, never healthy. The first marked line is where to look. It is a report: exit 0 whatever it finds, 5 when a role could not be read. `--json` prints an `Audit` document with `verdict` and `closest`.
+- `tops -e <env> pprof <role> --node N [cpu|heap] [--seconds 30]`: a CPU profile (the default, 1 to 300 s, said on stderr before it starts) or a heap profile of one role on one node, fetched through the SSH connection from the role's loopback pprof port, with no lock and no helper. It is written to a temporary file next to its name and renamed once whole: `./pprof-<node>-<role>-<kind>-<time>.pb.gz`, with the `go tool pprof` command to open it. `--json` prints a `Profile` document.
+- `tops -e <env> investigate '<ui-url>'`: the workflow a Temporal UI URL names (its id URL-decoded, a `/` in it included) in one Markdown report, `./investigate-<id>-<time>.md`, also printed: the execution with its shard and history host, the history by event type with its failures and last events, what it waits on, its task queue's pollers and backlog, its visibility row beside the execution, the PostgreSQL sessions of Temporal's role by state and wait event, and every role's log lines on every node that mention it in its time window. A source that cannot be read is a line of its section; a workflow that is not there is `investigate.not_found`, exit 1.
+- `tops -e <env> targets [--job temporal]`: the Prometheus file_sd array of the spec, one group per role instance on its metrics port, labelled `job`, `env`, `cluster`, `node` and `role`, sorted by node and role with one group per line, so a file written from it changes only where the spec did. It reads the spec alone: no node, no `secrets.env`.
+
+### Fixed
+
+- The help of `audit`, `drift`, `logs`, `promote`, `restart`, `rollback` and `top` printed its continuation lines indented; a test now walks every command's help for it.
+
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- `tops -e <env> plan` checks the running cluster: fields that cannot change after bootstrap (cluster name, shards, the store), the store's identity by the cluster id it holds, and no release change (that is `upgrade`). Each changed dynamic-config key is classed hot, restart or unknown: a role reloads without a restart only when every changed key is hot.
+- `tops -e <env> apply [--node N] [--force] [-y]`: plans again under the lock, shows the plan and asks; then writes the hot changes on every node at once, and restarts the rest one role on one node at a time, history, matching, frontend, worker, each between a gate before and a gate after, stopping at the first that fails. Each node's files are snapshotted first; the summary ends with the rollback command. `--force` passes a failed gate on one `--node`, never with `-y`.
+- `tops -e <env> restart <role>|--all [--node N]`: one node at a time between the same gates, under the same lock.
+- `tops -e <env> rollback [list]`: every node's history merged by run, newest first, with which runs can be rolled back. `rollback <apply-id>` (a unique prefix will do) restores each node's files from the run's snapshot, rolling as apply does, and is itself a run that can be rolled back.
+- `tops -e <env> drift`: files edited or deleted by hand since tops wrote them, units started, stopped, enabled or disabled outside tops, roles running a release other than `current`, and ring members the spec does not name, each with its fix. Exit 0 none, 2 drift, 5 when something could not be read.
+- `tops promote <from> <to> [--only versions,namespaces,settings] [--partial] [-y]`: the values proven in one environment written into another's files at the lines they change, comments and order kept; never identity fields or `temporal.version`, which is `upgrade`'s. Keys unknown to the target's Temporal minor are refused unless `--partial` leaves them out; the target is validated after writing and put back if that fails.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
@@ -96,6 +122,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Releases: linux amd64/arm64 and darwin arm64 archives with shell completions, `checksums.txt`, SBOMs and build attestations. `go install` reports its module version.
 - A hidden `tops node <op>` command: the node helper later versions run over SSH (`hello`, `facts`). It is internal, not for direct use, and its protocol may change.
 
-[Unreleased]: https://github.com/2SSK/tops/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/2SSK/tops/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/2SSK/tops/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/2SSK/tops/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/2SSK/tops/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/2SSK/tops/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/2SSK/tops/releases/tag/v0.1.0
